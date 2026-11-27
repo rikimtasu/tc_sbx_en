@@ -1,0 +1,326 @@
+フィーナ・ファム・アーシュライト	Feena Fam Earthlight	battle guest (Yoake Mae yori Ruriiro na)
+聖沙・ブリジッタ・クリステレス	Misa Brigitta Cristelis	heroine, female, vice-president
+ロロット・ローゼンクロイツ	Lolotte Rosenkreuz	heroine, female, angel, secretary
+クルシェンヌ・ルーセル	Klucienne Roussel	female, Princess of the Witch World (full name of Kururu)
+セシリア・ミューズリー	Cecilia Muesli	female, martial-arts witch, Kururu's strict tutor
+チェルシー・アーコット	Chelsea Arcot	battle guest (Shukufuku no Campanella)
+メリロット＆ソルティア	Melilot & Soltia	combined speaker label
+聖沙・Ｂ・クリステレス	Misa B. Cristelis	heroine, female, abbreviated full name
+ソルティア＆アゼル	Soltia & Azel	combined speaker label
+ロロット＆エミリナ	Lolotte & Amyrina	combined speaker label
+ナナカ＆さっちん	Nanaka & Sacchin	combined speaker label
+ナナカ＆ロロット	Nanaka & Lolotte	combined speaker label
+マカロン＆サリー	Macaron & Sally	combined speaker label
+リリアン・チロル	Lilian Tyro	female, Witch World Queen candidate (user-locked spelling)
+リースリングさん	Riesling-san	polite address for Riesling (keep -san)
+リースリング遠山	Riesling Tooyama	male, Lolotte's butler
+ロロット＆ナナカ	Lolotte & Nanaka	combined speaker label
+ロロット＆パスタ	Lolotte & Pasta	combined speaker label
+ローゼンクロイツ	Rosenkreuz	Lolotte's family name
+アゼル＆サリー	Azel & Sally	combined speaker label
+アーディンさん	Arden-san	polite address for Arden (keep -san)
+エミリナちゃん	Amyrina-chan	affectionate address for Amyrina (keep -chan)
+シン＆エミリナ	Synn & Amyrina	combined speaker label
+シン＆パッキー	Synn & Paqy	combined speaker label
+シン＆マカロン	Synn & Macaron	combined speaker label
+シン＆ロロット	Synn & Lolotte	combined speaker label
+チョコリエール	Chocolier	minor demon speaker label
+ナナカオヤビン	Boss Nanaka	Sally's nickname for Nanaka (or Nanaka Oyabin)
+ハムチュウくん	Hamuchuu-kun	address for Hamuchuu (keep -kun)
+ハムチュウさん	Hamuchuu-san	Lilian's polite address for Hamuchuu (keep -san)
+ハーヴィスさん	Harvis-san	polite address for Harvis (keep -san)
+バイラスにゃま	Bylous-nyama	Pasta's cat-speech honorific for Bylous (keep -nyama)
+マカロンちゃん	Macaron-chan	affectionate address for Macaron (keep -chan)
+メイヴィスさん	Mavis-san	polite address for Mavis (keep -san)
+メリロットさん	Melilot-san	polite address for Melilot (keep -san)
+メルファスさん	Melphas-san	polite address for Melphas (keep -san)
+リリアンちゃん	Lilian-chan	affectionate address for Lilian (keep -chan)
+ルルシェちゃん	Lullshare-chan	affectionate address for Lullshare (keep -chan)
+ロロットちゃん	Lolotte-chan	affectionate address for Lolotte (keep -chan)
+ロロットベアー	Lolotte Bear	speaker label for Arden when Lolotte mistakes him for a bear
+ロロット＆聖沙	Lolotte & Misa	combined speaker label
+卯花之佐久夜姫	Unohana no Sakuya Hime	battle guest (Tenshin Ranman)
+紫央＆マカロン	Shio & Macaron	combined speaker label
+聖沙＆パッキー	Misa & Paqy	combined speaker label
+さっちんさん	Sacchin-san	polite address for Sachiho (keep -san)
+さっちんはん	Sacchin-han	Akane's Kyoto-dialect address for Sachiho (keep -han)
+さっちん先輩	Sacchin-senpai	how juniors address Sachiho (keep -senpai)
+アスナちゃん	Asna-chan	affectionate address for Asna (keep -chan)
+アゼルちゃん	Azel-chan	affectionate address for Azel (keep -chan)
+イインチョー	Chairman	Kururu's katakana nickname for Chairman
+イレアちゃん	Illear-chan	affectionate address for Illear (keep -chan)
+ウェイトレス	Waitress	generic speaker label
+エミリナさん	Amyrina-san	polite address for Amyrina (keep -san)
+キューちゃん	Kyuu-chan	carrier bat (keep -chan)
+クリステレス	Cristelis	Misa's surname
+クルル＆真樹	Kururu & Masaki	combined speaker label
+サリーちゃん	Sally-chan	affectionate address for Sally (keep -chan)
+シエルちゃん	Shel-chan	affectionate address for Shel (keep -chan)
+シン＆アゼル	Synn & Azel	combined speaker label
+シン＆ナナカ	Synn & Nanaka	combined speaker label
+セシリアさん	Cecilia-san	polite address for Cecilia (keep -san)
+ナタリーさん	Natalie-san	polite address for Natalie (keep -san)
+ナナカちゃん	Nanaka-chan	affectionate address for Nanaka (keep -chan)
+ナナカ＆シン	Nanaka & Synn	combined speaker label
+ナナカ＆聖沙	Nanaka & Misa	combined speaker label
+ハムチュウ様	Hamuchuu-sama	respectful address for Hamuchuu (keep -sama)
+ハーヴィス様	Harvis-sama	respectful address for Harvis (keep -sama)
+ハーヴィス殿	Harvis-dono	archaic respectful address for Harvis (keep -dono)
+パスタちゃん	Pasta-chan	affectionate address for Pasta (keep -chan)
+パッキーさん	Paqy-san	polite address for Paqy (keep -san)
+パッキーはん	Paqy-han	Akane's Kyoto-dialect address for Paqy (keep -han)
+ヘレナ＆リア	Helena & Ria	combined speaker label
+マカロンさん	Macaron-san	polite address for Macaron (keep -san)
+リア＆ナナカ	Ria & Nanaka	combined speaker label
+リリアンさん	Lilian-san	polite address for Lilian (keep -san)
+リリアン先生	Lilian-sensei	teacher address for Lilian (keep -sensei)
+リースリング	Riesling	male, Lolotte's butler
+ルルシェさん	Lullshare-san	polite address for Lullshare (keep -san)
+ルルシェはん	Lullshare-han	Akane's Kyoto-dialect address for Lullshare (keep -han)
+ロロットさん	Lolotte-san	polite address for Lolotte (keep -san)
+ロロットの声	Lolotte's Voice	off-screen speaker label
+先代の副会長	Former Vice-President	speaker label in 0005 flashback
+千軒院先生？	Sengen'in-sensei?	pre-reveal speaker label for Soltia
+春日 かれん	Karen Kasuga	female, Princess Witches heroine, apprentice Sage-Witch
+聖沙＆シエル	Misa & Shel	combined speaker label
+聖沙＆ナナカ	Misa & Nanaka	combined speaker label
+迷子の男の子	Lost Boy	pre-reveal speaker label for Itsuki Satou
+お兄ちゃん	Onii-chan	how Macaron calls Synn (keep Onii-chan)
+かれんさん	Karen-san	polite address for Karen (keep -san)
+さっちん殿	Sacchin-dono	Shio's archaic address for Sachiho (keep -dono)
+ぬいぐるみ	Plushie	pre-introduction speaker label for Paqy in 0009
+アスラーナ	Aslana	female, full name of Asna, Masaki's spirit weapon
+アゼルさん	Azel-san	polite address for Azel (keep -san)
+アゼルはん	Azel-han	Akane's Kyoto-dialect address for Azel (keep -han)
+アナウンス	PA	announcement / phone recording speaker label
+アーディン	Arden	Demon General, male (EBOOT: ARDEN)
+イレアさん	Illear-san	polite address for Illear (keep -san)
+イレアはん	Illear-han	Akane's Kyoto-dialect address for Illear (keep -han)
+ウォルサム	Waltham	cat demon under Pasta
+エグザエル	Exael	male, Lullshare's loyal knight/attendant
+エミちゃん	Amy-chan	Nanaka's nickname for Amyrina (keep -chan)
+エミリナ様	Amyrina-sama	respectful address for Amyrina (keep -sama)
+オデローク	Eauderourke	Demon General, male (EBOOT: EAUDEROURKE)
+キチえもん	Kichiemon	male, Ringo's talking familiar
+キャラット	Carat	cat demon under Pasta
+クルルさん	Kururu-san	polite address for Kururu (keep -san)
+サリーさん	Sally-san	polite address for Sally (keep -san)
+シエルさん	Shel-san	polite address for Shel (keep -san)
+シンちゃん	Synn-chan	how Helena/Macaron address Synn (keep -chan)
+シンシア様	Cynthia-sama	respectful address for Queen Cynthia (keep -sama)
+シン＆リア	Synn & Ria	combined speaker label
+シン＆聖沙	Synn & Misa	combined speaker label
+ジャンガラ	Jangara	Sally's demon underling (Delicious Food Squad)
+セシリア様	Cecilia-sama	respectful address for Cecilia (keep -sama)
+ソルティア	Soltia	Demon General, female (EBOOT: ZOLTIA)
+タイショウ	Taishou	minor demon underling
+ティーヌン	Tinun	Sally's demon underling (Delicious Food Squad)
+ナナちゃん	Nana-chan	Sacchin's nickname for Nanaka (keep -chan)
+ナナカさん	Nanaka-san	polite address for Nanaka (keep -san)
+ナナカはん	Nanaka-han	Akane's Kyoto-dialect address for Nanaka (keep -han)
+ハムチュウ	Hamuchuu	male, villainous hamster/demon creature
+ハーヴィス	Harvis	male, Runea's ancient beloved linked to Synn
+パスタさん	Pasta-san	polite address for Pasta (keep -san)
+パッキー様	Paqy-sama	respectful address for Paqy (keep -sama)
+パッキー殿	Paqy-dono	Shio's archaic address for Paqy (keep -dono)
+パーちゃん	Paa-chan	Ria/Helena's nickname for Paqy (keep -chan)
+ブリジッタ	Brigitta	Misa's middle name
+ヘレナさん	Helena-san	polite address for Helena (keep -san)
+ベルナルド	Bernardo	male, Karen's baby dragon familiar
+マカロン様	Macaron-sama	respectful address for Macaron (keep -sama)
+マコちゃん	Mako-chan	Nanaka's nickname for Macaron (keep -chan)
+メイヴィス	Mavis	female, crossover character in 0560
+メリロット	Melilot	heroine, female, librarian
+メルファス	Melphas	Demon General, male
+リアちゃん	Ria-chan	affectionate address for Ria (keep -chan)
+リア＆御陵	Ria & Misasagi	combined speaker label
+ルネアさん	Runea-san	polite address for Runea (keep -san)
+ルルシェ様	Lullshare-sama	Exael's respectful address for Lullshare (keep -sama)
+ロロちゃん	Lolo-chan	nickname for Lolotte (keep -chan)
+九浄ヘレナ	Helena Kujou	female, Ria's older sister, academy chairwoman
+佐東イツキ	Itsuki Satou	young boy in KiraFes episode (0152)
+佐東マサミ	Masami Satou	Itsuki's mother (0152)
+先代の会長	Former President	speaker label in 0005 flashback
+副会長さん	Vice-President-san	Lolotte's polite address for Misa (keep -san)
+副会長はん	Vice-President-han	Akane's Kyoto-dialect address for Misa (keep -han)
+加納佳代子	Kayoko Kanou	battle guest (Koiiro Soramoyou)
+千軒院先生	Sengen'in-sensei	how students address Kiyora (keep -sensei)
+千軒院清羅	Kiyora Sengen'in	female, math teacher
+夕霧ナナカ	Nanaka Yuugiri	heroine, female, childhood friend, treasurer
+天王寺さん	Tennouji-san	Yodel Club president (keep -san)
+姉小路冬華	Fuyuka Anenokouji	female, minor character, Chocolat l'Or representative
+委員長さん	Chairman-san	polite address for Chairman (keep -san)
+彩錦ちゃん	Akane-chan	affectionate address for Akane (keep -chan)
+御堂 真樹	Masaki Midou	male, Princess Witches protagonist (Hero)
+春日かれん	Karen Kasuga	female, Princess Witches heroine, apprentice Sage-Witch
+民子ちゃん	Tamiko-chan	Helena's teasing nickname for Riesling (keep -chan)
+理事長さん	Chairwoman-san	how students address Helena (keep -san)
+理事長はん	Chairwoman-han	Akane's Kyoto-dialect address for Helena (keep -han)
+真樹＆シン	Masaki & Synn	combined speaker label
+紫央ちゃん	Shio-chan	affectionate address for Shio (keep -chan)
+聖沙ちゃん	Misa-chan	affectionate address for Misa (keep -chan)
+聖沙＆シン	Misa & Synn	combined speaker label
+雀宮 林檎	Ringo Suzumiya	female, Princess Witches heroine
+飛鳥井はん	Asukai-han	Akane's Kyoto-dialect address for Shio (keep -han)
+飛鳥井紫央	Shio Asukai	female, Misa's cousin, shrine maiden
+高橋サチホ	Sachiho Takahashi	female, Nanaka's friend, Sweets Club
+？？？？？	?????	unknown speaker label (keep 5 marks)
+お嬢さま	Milady	how Riesling addresses Lolotte (or Ojou-sama)
+さっちん	Sacchin	Sachiho's nickname and speaker label
+じいや殿	Jiiya-dono	Shio's archaic address for Riesling (keep -dono)
+ぶぶづけ	Bubuzuke	Nanaka's nickname for Akane
+アゼル様	Azel-sama	respectful address for Azel (keep -sama)
+アゼル殿	Azel-dono	Shio's archaic address for Azel (keep -dono)
+イップウ	Ippuu	minor demon underling
+イツキ君	Itsuki-kun	boy in 0152 (keep -kun)
+イレア様	Illear-sama	respectful address for Illear (keep -sama)
+エミリナ	Amyrina	female, angel, choir member, Lolotte's friend
+オヤビン	Oyabin	Sally's name for Eauderourke (or Boss)
+オリオン	Orion	minor demon underling
+カルカン	Kal Kan	cat demon under Pasta
+キムさん	Kim-san	nikuman vendor (keep -san)
+クルル様	Kururu-sama	respectful address for Kururu (keep -sama)
+サリー殿	Sally-dono	Shio's archaic address for Sally (keep -dono)
+シナオバ	Shina-oba	Shinagawa Greengrocer auntie (keep -oba)
+シンくん	Synn-kun	variant of Synn-kun (keep -kun)
+シンシア	Cynthia	female, Queen of Light, reigning Queen of the Witch World
+セシリア	Cecilia	female, Cecilia Muesli / speaker label
+ゼットン	Zetton	minor demon underling (Macaron route)
+タメさん	Tame-san	toy shop Ponpoko owner (keep -san)
+タメカゲ	Tamekage	Tame-san's full name
+チビスケ	Chibisuke	Paqy's nickname for Macaron
+ナガハマ	Nagahama	minor demon underling (Macaron route)
+ナタリー	Natalie	female, bazaar shopkeeper
+ナナカ殿	Nanaka-dono	Shio's archaic address for Nanaka (keep -dono)
+バイラス	Bylous	Chief of the Seven Demon Generals, male
+パッキー	Paqy	male, talking panda plush, Great Sage
+ヘレナ殿	Helena-dono	Shio's archaic address for Helena (keep -dono)
+マカロン	Macaron	heroine, female, demon
+マコちー	Mako-chii	Sally's nickname for Macaron (keep -chii)
+ミサミサ	Misa-Misa	nickname for Misa
+モチモチ	Mochimochi	Sally's demon underling (Delicious Food Squad)
+ヤスベエ	Yasubee	minor demon underling (Macaron route)
+ヨシムラ	Yoshimura	minor demon underling
+リアの声	Ria's Voice	off-screen speaker label
+リア先輩	Ria-senpai	how younger students address Ria (keep -senpai)
+リリアン	Lilian	female, Lilian Tyro / speaker label (overrides GoGo 'Lillian')
+リンガー	Ringer	male demon who likes human death metal
+ルネア様	Runea-sama	Exael's respectful address for Runea (keep -sama)
+ルミエル	Lumiel	female, Ria's Guardian Angel (Angel of Flash Light)
+ルルシェ	Lullshare	heroine, female, Venus Embryo, apprentice nun
+ロロット	Lolotte	heroine, female, angel, secretary
+九浄リア	Ria Kujou	heroine, female, former president, 3rd year
+会計さん	Treasurer-san	Lolotte's polite address for Nanaka (keep -san)
+会計はん	Treasurer-han	Akane's Kyoto-dialect address for Nanaka (keep -han)
+会長さん	Kaichou-san	Lolotte's polite address for Synn (or President-san)
+会長はん	Kaichou-han	Akane's Kyoto-dialect address for Synn (keep -han)
+冬華さん	Fuyuka-san	polite address for Fuyuka (keep -san)
+十倉手鞠	Temari Tokura	battle guest (Tetote Try On!)
+咲良くん	Sakura-kun	how Melilot/others address Synn (keep -kun)
+咲良クン	Sakura-kun	how Misa addresses Synn (keep -kun)
+咲良シン	Synn Sakura	protagonist, male, student council president / Demon Lord
+哀川さん	Aikawa-san	minor speaker in 0063 (keep -san)
+女子生徒	Female Student	generic speaker label
+女性の声	Woman's Voice	off-screen speaker label
+御堂くん	Midou-kun	Chairman's address for Masaki (keep -kun)
+御堂真樹	Masaki Midou	male, Princess Witches protagonist (Hero)
+御陵先輩	Misasagi-senpai	how younger students address Akane (keep -senpai)
+御陵彩錦	Akane Misasagi	female, Wagashi Club president, Kyoto dialect
+真樹くん	Masaki-kun	friendly address for Masaki (keep -kun)
+真樹さん	Masaki-san	polite address for Masaki (keep -san)
+稲羽結衣	Yui Inaba	battle guest (Flyable Heart)
+聖沙の声	Misa's Voice	off-screen speaker label
+若い衆Ａ	Underling A	Takahashi-gumi yakuza underling speaker label
+若い衆Ｂ	Underling B	Takahashi-gumi yakuza underling speaker label
+谷村さん	Tanimura-san	patisserie owner (keep -san)
+雀宮さん	Suzumiya-san	polite surname address for Ringo (keep -san)
+雀宮林檎	Ringo Suzumiya	female, Princess Witches heroine
+雑魚魔族	Lesser Demon	generic mob demon speaker label
+高橋さん	Takahashi-san	how Misa addresses Sachiho (keep -san)
+？？？？	????	unknown speaker label (keep 4 marks)
+かれん	Karen	female, Karen Kasuga's given name / speaker label
+じいや	Jiiya	Lolotte's affectionate name for Riesling
+みんな	Everyone	group speaker label
+アスナ	Asna	female, Masaki's spirit weapon / speaker label
+アゼル	Azel	heroine, female
+イツキ	Itsuki	young boy in 0152
+イレア	Illear	heroine, female, Venus Embryo, uses boku, counterpart of Lullshare
+エディ	Eddie	male, Synn's classmate, baseball club
+カレン	Karen	missing character mentioned in 0560
+クルル	Kururu	female, Princess of the Witch World / speaker label
+コピー	Copy	robotic decoy of Synn in 0122 (only as speaker label; otherwise photocopy)
+ササミ	Sasami	rooster (male chicken)
+サチホ	Sachiho	Sachiho Takahashi's given name
+サリー	Sally	female, Idol of the Demon World
+シエル	Shel	heroine, female, Ku RUKU-ru!, fallen angel claiming to be Princess of Angeluke
+シン君	Synn-kun	how Ria/friends address Synn (keep -kun)
+シン様	Synn-sama	how Paqy addresses Synn (keep -sama)
+シン殿	Synn-dono	how Shio addresses Synn (keep -dono)
+シン？	Synn?	Paqy mimicking Synn in 0224
+シーバ	Sheba	cat demon under Pasta
+ジロウ	Jirou	minor demon underling
+ナナカ	Nanaka	heroine, female
+ハム助	Hamusuke	Chairman's hamster familiar
+パの字	Pa-no-ji	Nanaka's nickname for Paqy
+パスタ	Pasta	Demon General, female, cat-demon leader
+ヘレナ	Helena	female, academy chairwoman
+マサキ	Masaki	katakana rendering of Masaki
+ユミル	Yumil	female, Nanaka & Sacchin's friend
+リーア	Rii-a	Akane's Kyoto nickname for Ria
+ルネア	Runea	female, Creator/God who sealed herself to atone for Re-Crea
+副会長	Vice-President	Misa's student council title
+千軒院	Sengen'in	Kiyora's surname / speaker label
+向井原	Mukaibara	Eddie's surname (used by Misa)
+大賢者	Great Sage	Paqy's title
+女の声	Female Voice	generic off-screen speaker label
+女の子	Girl	generic speaker label
+女生徒	Female Student	generic speaker label
+女魔族	Female Demon	generic/pre-reveal speaker label
+姉小路	Anenokouji	Fuyuka's surname
+委員長	Chairman	female, Princess Witches heroine, head of Magical Girl Committee (VNDB c85001)
+彩錦殿	Akane-dono	Shio's archaic address for Akane (keep -dono)
+猫魔族	Cat Demon	Pasta's unnamed cat-demon minion speaker label
+理事長	Chairwoman	Helena's title as academy head
+男の声	Male Voice	generic off-screen speaker label
+男の子	Boy	generic speaker label
+紫央様	Shio-sama	respectful address for Shio (keep -sama)
+謎の男	Mysterious Man	generic speaker label
+飛鳥井	Asukai	Shio's surname
+魔王様	Maou-sama	spoken title/address for Synn (keep honorific)
+？？？	???	unknown speaker label (keep 3 marks)
+オル	Ol	female, ancient queen & darkness spirit within Lilian, Chairman's mother
+シン	Synn	protagonist, male
+ソバ	Soba	Paqy's nickname for Nanaka (only when referring to her; otherwise soba)
+ニベ	Nive	Melilot's Demon General name / clan
+パパ	Papa	male, Sachiho Takahashi's yakuza-boss father (Takahashi-gumi)
+ヒス	Hiss	Paqy's nickname for Misa (from hysterical)
+ミケ	Mike	male, Kururu's cat familiar
+リア	Ria	heroine, female
+ロロ	Lolo	short nickname for Lolotte
+九浄	Kujou	surname of Ria and Helena
+会計	Treasurer	Nanaka's student council title (when referring to role)
+会長	President	Synn's student council title
+冬華	Fuyuka	Fuyuka Anenokouji's given name
+咲良	Sakura	Synn's surname
+夕霧	Yuugiri	Nanaka's surname
+女子	Girl	generic speaker label
+女性	Woman	generic speaker label
+少女	Young Girl	generic/pre-reveal speaker label
+彩錦	Akane	Akane Misasagi's given name
+御堂	Midou	Masaki's surname
+御陵	Misasagi	Akane's surname and speaker label
+書記	Secretary	Lolotte's student council title
+林檎	Ringo	female, Ringo Suzumiya's given name / speaker label
+民子	Tamiko	Helena's teasing nickname for Riesling
+清羅	Kiyora	Kiyora Sengen'in's given name
+男性	Man	generic speaker label (Melphas in disguise in 0142)
+真樹	Masaki	male, Masaki Midou's given name / speaker label
+紫央	Shio	Shio Asukai's given name
+聖沙	Misa	heroine, female
+遠山	Tooyama	Riesling's surname
+雀宮	Suzumiya	Ringo's surname
+高橋	Takahashi	Sachiho's surname
+魔族	Demon	demon species / generic speaker label
+魔王	Demon Lord	general title/noun when not used with -sama
+？？	??	unknown speaker label (keep 2 marks)
+声	Voice	generic speaker label (only as speaker label)

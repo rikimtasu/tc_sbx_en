@@ -1,0 +1,167 @@
+Prad Kcev Qutioxe. Topue Stachz Duemnskia	Prad Kcev Qutioxe. Topue Stachz Duemnskia	incantation/cipher string in 0631, 0651, 0706, 0725; keep verbatim
+THE QUEEN OF WITCHES	THE QUEEN OF WITCHES	Princess Witches crossover scenario/tournament
+THE QUEEN OF WITHCES	THE QUEEN OF WITCHES	fix JP script typo -> THE QUEEN OF WITCHES
+ドキドキLoveLoveちょこれ～と	Doki-Doki Love-Love Chocolate	Shel's gadget / episode title
+アーティファクトクリーチャー	Artifact Creature	ruby reading for 人造魔物
+ショッピングセンターいなみ屋	Inamiya Shopping Center	shopping center
+ロワイヤルエクスキューション	Royal Execution	Kururu's EX Attack
+ヴォルケインメルトスウォーム	Volcane Melt Swarm	Nanaka's upgraded EX Attack
+Angelic Agent	Angelic Agent	in-script English title; keep verbatim
+アルケインメテオストリーム	Arcane Meteor Stream	Synn (Demon Lord) 200% EX Attack
+バーンコメットスプラッシュ	Burn Comet Splash	Macaron's EX Attack
+ミスティアパラダイスロスト	Mystia Paradise Lost	Lullshare's EX Attack
+アブソリュートティアーズ	Absolute Tears	Lolotte's second EX Attack
+エグゼクトディヴィニティ	Exect Divinity	Ria's upgraded EX Attack
+カフェ・ローズブランシュ	Café Rose Blanche	cafe
+カーディナルブライティア	Cardinal Brightia	Ria's EX Attack
+ディメンショナルウェーヴ	Dimensional Wave	Misa's upgraded EX Attack
+フィーラインスタンピード	Feline Stampede	Kururu's EX Attack
+ペインアートインフェルノ	Pain Art Inferno	Lullshare's EX Attack
+ウィンターデルリンデン	Winter der Linden	shop/brand name
+キラキラフェスティバル	Kirakira Festival	academy festival
+シンフォニックハーケン	Symphonic Haken	Chairman's EX Attack
+スプリームディバウアー	Supreme Devour	Illear's EX Attack
+セラフィックウィスパー	Seraphic Whisper	Lolotte's EX Attack
+パーフェクトハーモニー	Perfect Harmony	Lilian's EX Attack
+ブラッディリックタッチ	Bloody Lick Touch	Chairman's EX Attack
+プリンセスうぃっちぃず	Princess Witches	Lillian's crossover game title
+レギオニックウィーバー	Legionic Weaver	Macaron's second EX Attack
+ワールドエンドパレード	World End Parade	Illear's EX Attack
+ヴィーナス・エンブリオ	Venus Embryo	PSS main sequel scenario
+神とスペシャルなデート	Special Date with a God	unlockable date mode with Lullshare & Illear
+オーロラスクリーマー	Aurora Screamer	Lullshare's EX Attack
+クロッシングコスモス	Crossing Cosmos	Lullshare's EX Attack
+ショコラ・ル・オール	Chocolat l'Or	Fuyuka's patisserie chain
+スプリットミラージュ	Split Mirage	Lilian's EX Attack
+デシケイションメナス	Desiccation Menace	Lilian's EX Attack
+ニャンニャンび～む君	Nyan-Nyan Beam-kun	Shel's gadget / episode title
+ネクロシンセサイザー	Necro Synthesizer	Chairman's EX Attack
+プリ・マテリアライズ	Pre-Materialize	ruby reading for 原初物質化
+ＣＨＵ－ＣＨＵ電波君	CHU-CHU Radio Wave-kun	Shel's gadget / episode title
+Ｍ☆Ａ☆Ｏ\s07Ｈ	M☆A☆O\s07H	Helena's gag nickname/song (preserve \s07)
+おしおきスライム君	Punishment Slime-kun	Shel's gadget
+すやすやグッド眠君	Suyasuya Good-Sleep-kun	Shel's gadget
+アレクサンドリーネ	Alexandrine	renamed Peace Tanimura Patisserie
+エクストラアタック	Extra Attack	battle finisher skill
+オメガディザイアー	Omega Desire	Illear's EX Attack
+グランドパレス咲良	Grand Palace Sakura	Synn's apartment complex
+スターライトヒール	Starlight Heal	Kururu's EX Attack
+ノーブレスレイザー	Noblesse Laser	Misa's EX Attack
+ピース谷村洋菓子店	Peace Tanimura Patisserie	Tanimura-san's old cake shop
+ヴァンダインゼリー	Vandine Jelly	Azel's favorite nutrition jelly
+流星クルセイダース	Ryuusei Crusaders	student council defense team
+美味しいもの食べ隊	Delicious Food Squad	Sally's demon underling trio
+るんるんカメラ君	Runrun Camera-kun	Shel's gadget / episode title
+エンジェルーク星	Planet Angeluke	Shel's self-proclaimed home planet
+グラビティプレス	Gravity Press	Lilian's EX Attack
+スウィーツ同好会	Sweets Club	Nanaka's club (variant spelling)
+チャリティバザー	Charity Bazaar	school/town bazaar event
+ナゼなにクルくる	Naze Nani KuruKuru	recap & EX attack showcase episode
+ピコピコげーむ君	Piko-Piko Game-kun	Shel's gadget / episode title
+ブルクシュタット	Burgstadt	shop/brand name
+ムッキムきのこ君	Buff-Shroom-kun	Shel's gadget / episode title
+ユニゾンアタック	Unison Attack	cooperative combo attack
+ユニゾンリーダー	Unison Leader	leader chosen for Unison Attack
+ランブルアタック	Rumble Attack	simultaneous ACT clash
+レイジングノヴァ	Raging Nova	Nanaka's EX Attack
+ロケットスタート	Rocket Start	battle start timing bonus
+アシストキャラ	Assist Character	PSS battle assist partner
+アヴァンシェル	Avanshell	Angel of Pitch-Black Darkness (Synn)
+クルくるＰＳＳ	KuruKuru PSS	short title for Twinkle Crusaders PSS
+クルセイダース	Crusaders	short for Ryuusei Crusaders
+グランドパレス	Grand Palace	short for Grand Palace Sakura
+シャロ＝マ公国	Principality of Sharo-Ma	Lolotte & Azel's cover homeland
+スイーツ同好会	Sweets Club	Nanaka's club
+デモンズレイヴ	Demon's Rave	EX Attack
+トロフィー図鑑	Trophy Gallery	in-game trophy viewer
+ドゥームズデイ	Doomsday	Illear's EX Attack
+フィーニスの塔	Finis Tower	academy landmark tower
+プリ・マテリア	Pre-Materia	ruby reading for 原初物質
+ユニゾンエリア	Unison Area	timeline zone for Unison Attack
+ワルセイダース	Warusaders	playful "evil Crusaders" gag team
+原初物質化暴走	Pre-Materialize Overdrive	lore term
+変身コスプレ君	Transform Cosplay-kun	Shel's gadget
+流星学園生徒会	Ryuusei Academy Student Council	full student council name
+魔女っ娘委員会	Magical Girl Committee	Princess Witches hero group
+ＳＴＵＮゲージ	STUN Gauge	battle stun meter
+カプリコーレ	Capricore	patisserie / sweets shop
+サンスーシー	Sans Souci	patisserie / cafe
+タイムライン	Timeline	battle turn-order bar
+ヴァルカネル	Vulkanel	Angel of Blazing Fire (Nanaka)
+七大猫魔少女	Seven Cat Demon Girls	Pasta's cat-demon squad
+七大魔将筆頭	Chief of the Seven Demon Generals	Bylous's title
+和菓子倶楽部	Wagashi Club	Akane's sweets club
+堕天使シエル	Fallen Angel Shel	Shel's true identity
+実話　人間界	True Stories: The Human World	guidebook read by Lolotte
+ＥＸアタック	EX Attack	abbreviated Extra Attack
+アルザード	Alzard	Macaron's demon greatsword
+エクラエル	Eclairel	Angel of Swift Lightning (Misa)
+キラフェス	KiraFes	short for Kirakira Festival
+クル☆くる	Kuru☆Kuru	game/series abbreviation
+ニベの一族	Nive Clan	ancient witch/record-keeper clan
+ブラックマ	Blackuma	Misa's bear-mascot hero persona
+ミロテア寮	Miroteia Dormitory	student dormitory
+ヨーデル部	Yodel Club	Tennouji-san's club
+リ・クリエ	Re-Crea	cyclical catastrophe phenomenon
+原初物質化	Pre-Materialize	lore term
+品川青果店	Shinagawa Greengrocer	Shina-oba's vegetable shop
+天使の歌声	Angel's Bless	ruby gives Angel's Bless in 0569
+女王決定戦	Queen Selection Tournament	Witch World tournament to choose the next queen
+汐汲商店街	Shiokumi Shopping District	local shopping street
+流星生徒会	Ryuusei Student Council	student council
+神のお部屋	God's Room	bonus menu hub hosted by Lullshare & Illear
+神の訓練場	God's Training Grounds	battle replay / free battle mode
+飛鳥井神社	Asukai Shrine	Shio's family shrine
+龍牙双烈閃	Twin Dragon Fang Flash	Masaki's EX Attack
+ＥＸゲージ	EX Gauge	battle special meter
+いなみ屋	Inamiya	short for Inamiya Shopping Center
+はなむら	Hanamura	local shop
+ぽんぽこ	Ponpoko	Tame-san's toy shop
+アシスト	Assist	PSS battle assist mechanic
+シンボル	Symbol	character marker on Timeline
+スリセル	Thrysel	Angel of Azure Water (Lolotte)
+トントロ	Tontoro	Lolotte's piggy bank
+マジモン	Magimon	wild magical monsters in the Witch World
+ラフィネ	Raffine	patisserie / sweets shop
+ルミエル	Lumiel	Angel of Flash Light (Ria)
+ロザリオ	Rosary	angelic artifact
+七大魔将	Seven Demon Generals	elite demon faction
+人造魔物	Artifact Creature	lore/battle term
+光の女王	Queen of Light	Queen Cynthia's title
+原初物質	Pre-Materia	lore term
+守護属性	Guardian Attribute	PSS split defensive attribute
+攻撃属性	Attack Attribute	PSS split offensive attribute
+攻撃ＬＶ	Attack LV	battle attack level
+流星学園	Ryuusei Academy	main school
+軽音楽部	Light Music Club	school club
+闇の遺恨	Grudge of Darkness	ancient dark power linked to Ol and Lilian
+魔法ＬＶ	Magic LV	battle magic level
+魔界通販	Demon World Mail-Order	Sally's battle gimmick
+キララ	Kirara	TV drama/show in 0035
+プリエ	Prier	academy cafeteria/shop
+ライカ	Leica	Azel's camera brand
+世界樹	World Tree	sacred landmark tree in the Witch World
+人間界	Human World	human realm
+園芸部	Gardening Club	school club
+夕霧庵	Yuugiri-an	Nanaka's family soba restaurant
+流星町	Ryuusei Town	main town setting
+生徒会	Student Council	academy student council
+白猫堂	Shironekodo	local shop
+聖夜祭	Holy Night Festival	winter school festival
+茶道部	Tea Ceremony Club	school club
+薙刀部	Naginata Club	school club
+野球部	Baseball Club	school club
+陸上部	Track Club	school club
+高橋組	Takahashi-gumi	Sachiho's father's yakuza clan
+魔女界	Witch World	crossover realm in 0560
+魚来亭	Gyoraitei	restaurant (ruby: ぎょらいてい)
+黎明陣	Dawn Formation	Masaki's EX Attack
+ＡＣＴ	ACT	battle action point on Timeline
+天界	Heaven	celestial realm
+巫術	Shrine Arts	Shio's shrine-maiden combat arts
+詠唱	Chant	battle command to raise Attack/Magic LV
+賢女	Sage-Witch	Witch World bureaucrat/official rank (Mavis; Karen is apprentice)
+霊力	Spirit Power	spiritual energy
+霊術	Spirit Arts	battle magic/technique system
+魔将	Demon General	individual rank of Seven Demon Generals
+魔界	Demon World	demon realm

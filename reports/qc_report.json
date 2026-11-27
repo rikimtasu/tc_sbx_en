@@ -1,0 +1,68 @@
+{
+  "summary": {
+    "issue_counts": {
+      "quote_boundary_diff": 2
+    },
+    "drift_counts": {},
+    "non_ascii_chars": {
+      "U+300C 「 (LEFT CORNER BRACKET)": 1186,
+      "U+300D 」 (RIGHT CORNER BRACKET)": 1186,
+      "U+266A ♪ (EIGHTH NOTE)": 37,
+      "U+2606 ☆ (WHITE STAR)": 5,
+      "U+2191 ↑ (UPWARDS ARROW)": 4,
+      "U+2192 → (RIGHTWARDS ARROW)": 2,
+      "U+2190 ← (LEFTWARDS ARROW)": 2,
+      "U+2193 ↓ (DOWNWARDS ARROW)": 1
+    },
+    "estimated_line_histogram": {
+      "1": 1147,
+      "2": 53,
+      "3": 1
+    },
+    "ruby_row_count": 4,
+    "op_msg_alt_count": 0
+  },
+  "ruby_rows": [
+    {
+      "scene": "0002_scene.json",
+      "row": 270,
+      "jp": "「光と闇同士、または同じ属性同士だった場合は、\\{相殺|ドロー}になるというわけ」",
+      "en": "「If it's Light against Dark, or the same element against itself, it becomes a Draw」"
+    },
+    {
+      "scene": "0002_scene.json",
+      "row": 570,
+      "jp": "「まあ、ナナカちゃんはほら、\\{本気|\\s12\\s12}を出した時にね\\s07」",
+      "en": "「Well, for Nanaka-chan, you know, when she gets \\{serious|\\s12\\s12}\\s07」"
+    },
+    {
+      "scene": "0002_scene.json",
+      "row": 777,
+      "jp": "「さすがオヤビン、\\{悪|アク}いのに人がいいでヤンス」",
+      "en": "「Just like the Boss--evil, yet so kind-hearted.」"
+    },
+    {
+      "scene": "0002_scene.json",
+      "row": 903,
+      "jp": "「もう一つは『ロストテクノロジー・\\{ＩＦ|インフル}』」",
+      "en": "「The other is 'Lost Technology: \\{IF|Inful}'.」"
+    }
+  ],
+  "alt_rows": [],
+  "issues": {
+    "quote_boundary_diff": [
+      {
+        "scene": "0002_scene.json",
+        "row": 148,
+        "jp": "そして私が閃光の天使、ルミエル。だから光だね。ちなみにシン君は漆黒の天使アヴァンシェル、闇の属性なんだよ」",
+        "en": "「And I have Lumiel, Angel of Flashing Light. So I'm Light. By the way,"
+      },
+      {
+        "scene": "0002_scene.json",
+        "row": 1165,
+        "jp": "「ああ、そうだね！　改めまして、『真剣で私に恋しなさい！Ｓ』からのゲスト参戦、松永燕だよん♪」　",
+        "en": "「Oh, right! Once again, joining as a guest from 'Majikoi! S', I'm Tsub"
+      }
+    ]
+  }
+}

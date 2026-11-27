@@ -1,0 +1,17 @@
+work/
+dist/
+patch-src/build/
+__pycache__/
+*.pyc
+*.dat
+*.pak
+*.exe
+*.dll
+*.bin
+*.obj
+*.lib
+*.exp
+*.zip
+*.xdelta
+*.orig
+*.log
