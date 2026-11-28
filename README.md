@@ -11,7 +11,8 @@ Non-destructive English translation patch for **Twinkle☆Crusaders -Starlit Bra
 - `work/sbx_trans/` — Active English translation JSONs (`gt_output/` — `1,201 / 1,201` translated: `886` ported from `TC_PSS`/`TC_Remaster`/`GoGo` + `315` newly translated SBX lines), `port_report.json`, `validation.json`, `worklist_summary.json`.
 - `work/ui_orig/`, `work/ui_en/`, `work/ui_epa_out/` — Extracted original SBX UI `.EPA`s + metadata (`562` sheets), `313` localized PNGs (`92` pixel-identical reused from `TC_PSS` + `64` Tier 1 + `157` Tier 2), and round-trip verified `.EPA` outputs.
 - `work/sbx_build/` — Built non-destructive override archive (`extendSBX_EN.dat`: `scenario.dat`, `textdata.bin`, `GAME.ini` with English window title, and `313` localized `.EPA`s) and `build_report.json`.
-- `dist/` — Distributable release folder and zip (`TC_SBX_EN_Patch_v0.1.zip`) with `extendSBX_EN.dat`, `winmm.dll`, `apply_patch.bat`, `uninstall_patch.bat`, and `README.txt` with SHA-256 checksums.
+- `patcher/` — Cross-platform pure-Go native GUI & CLI patcher built with [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`CGO_ENABLED=0`, no WebView dependency) for Windows, Linux / Steam Deck, and macOS: PE v1.19 verification, SHA-256 integrity checks, case-insensitive filesystem support, CRLF/CP932-safe `archive.ini` patching, drag-and-drop folder selection, and Wine/Proton `winmm=native,builtin` DLL override helpers.
+- `dist/` — Distributable release folder and zip (`TC_SBX_EN_Patch_v0.1.zip`) with `extendSBX_EN.dat`, `winmm.dll`, `patch_manifest.json`, cross-platform `SBX_Patcher` binaries (`Windows`, `Linux amd64/arm64`, `macOS arm64/amd64`), and `README.txt` with SHA-256 checksums.
 - `tests/` — Automated verification tests (`test_engine_sigs.py`).
 
 ## Common Commands
@@ -47,12 +48,14 @@ python tools/sbx/ui/loc_tier2_status_cards.py
 # 6. Encode all 313 .EPA assets, pack extendSBX_EN.dat, and run full round-trip verification
 python tools/sbx/ui/pack_ui.py        # add --install to copy into game dir and prepend archive.ini
 
-# 7. Build distributable patch zip (dist/TC_SBX_EN_Patch_v0.1.zip)
+# 7. Test the cross-platform MyGo GUI patcher and build distributable patch zip (dist/TC_SBX_EN_Patch_v0.1.zip)
+go -C patcher test -v ./...
 python tools/sbx/build_patch.py --version v0.1
 ```
 
 ## Non-Destructive Deployment
 
-1. Copy `extendSBX_EN.dat` and `winmm.dll` into your Twinkle Crusaders Starlit Brave Xtream v1.19 game folder (next to `SBXtream.exe`).
-2. Back up `archive.ini` to `archive.ini.orig` and prepend `file=extendSBX_EN.dat` as line 1 of `archive.ini` (or run `apply_patch.bat` from the release zip / `python tools/sbx/ui/pack_ui.py --install`).
-3. Original `.dat` files and `SBXtream.exe` remain completely untouched; `tc_sbx_patch.log` is written on startup to confirm all hooks attached cleanly.
+1. Extract the release zip and run the native GUI patcher for your OS (`SBX_Patcher.exe` on Windows, `./SBX_Patcher-linux-amd64` on Linux/Steam Deck, or `./SBX_Patcher-macos-arm64` / `-macos-amd64` on macOS) — or use its headless CLI (`--install --game <path>` / `--uninstall --game <path>`).
+2. Select or drag-and-drop your Twinkle Crusaders Starlit Brave Xtream v1.19 game folder and click **Install Patch**. It backs up `archive.ini` to `archive.ini.orig`, copies `extendSBX_EN.dat` and `winmm.dll`, and prepends `file=extendSBX_EN.dat` to `archive.ini` with Windows CRLF endings.
+3. On **Linux / Steam Deck / macOS** (Wine, Proton, Lutris, CrossOver, Whisky), enable the patcher's Wine/Proton `winmm=native,builtin` `user.reg` override or launch with `WINEDLLOVERRIDES="winmm=n,b" %command%`.
+4. Original `.dat` files and `SBXtream.exe` remain completely untouched; `tc_sbx_patch.log` is written on startup to confirm all hooks attached cleanly.

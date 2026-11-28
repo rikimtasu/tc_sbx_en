@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -14,6 +17,16 @@ from tools.sbx.pac2 import Pac2Archive  # noqa: E402
 
 BUILT_DAT = ROOT / "work" / "sbx_build" / "extendSBX_EN.dat"
 BUILT_DLL = ROOT / "patch-src" / "build" / "winmm.dll"
+PATCHER_SRC = ROOT / "patcher"
+
+PATCHER_TARGETS: list[tuple[str, str, str, str, bool]] = [
+    # (goos, goarch, filename, ldflags_extra, unix_executable)
+    ("windows", "amd64", "SBX_Patcher.exe", "-H=windowsgui", False),
+    ("linux", "amd64", "SBX_Patcher-linux-amd64", "", True),
+    ("linux", "arm64", "SBX_Patcher-linux-arm64", "", True),
+    ("darwin", "arm64", "SBX_Patcher-macos-arm64", "", True),
+    ("darwin", "amd64", "SBX_Patcher-macos-amd64", "", True),
+]
 
 
 def sha256(path: Path) -> str:
@@ -24,7 +37,67 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def build_release(version: str = "v0.1") -> Path:
+def build_patcher_binaries(
+    out_dir: Path,
+    version: str,
+    selected_targets: set[str] | None = None,
+) -> list[tuple[str, Path, bool]]:
+    """Cross-compile the pure-Go MyGo GUI patcher (CGO_ENABLED=0) for desktop targets."""
+    if not (PATCHER_SRC / "go.mod").is_file():
+        raise FileNotFoundError(f"Missing Go patcher module at {PATCHER_SRC}")
+
+    built: list[tuple[str, Path, bool]] = []
+    for goos, goarch, filename, extra_ld, is_unix_exec in PATCHER_TARGETS:
+        target_key = f"{goos}/{goarch}"
+        if selected_targets is not None and target_key not in selected_targets:
+            continue
+
+        dest = out_dir / filename
+        ldflags = f"-s -w -X main.buildVersion={version}"
+        if extra_ld:
+            ldflags = f"{ldflags} {extra_ld}"
+
+        env = os.environ.copy()
+        env["CGO_ENABLED"] = "0"
+        env["GOOS"] = goos
+        env["GOARCH"] = goarch
+
+        print(f"Building {filename} ({target_key})...", flush=True)
+        res = subprocess.run(
+            ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(dest), "."],
+            cwd=str(PATCHER_SRC),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"go build failed for {target_key} (exit {res.returncode}):\n{res.stdout}\n{res.stderr}"
+            )
+        if is_unix_exec and os.name != "nt":
+            dest.chmod(0o755)
+        built.append((target_key, dest, is_unix_exec))
+    return built
+
+
+def _write_zip_entry(zf: zipfile.ZipFile, path: Path, arcname: str, executable: bool) -> None:
+    zi = zipfile.ZipInfo.from_file(path, arcname=arcname)
+    zi.compress_type = zipfile.ZIP_DEFLATED
+    if executable:
+        # Preserve Unix executable permission bits (0755) even when zipped on Windows.
+        zi.create_system = 3
+        zi.external_attr = (0o100755 << 16)
+    else:
+        zi.create_system = 3
+        zi.external_attr = (0o100644 << 16)
+    with path.open("rb") as f:
+        zf.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+
+
+def build_release(
+    version: str = "v0.1",
+    selected_targets: set[str] | None = None,
+) -> Path:
     if not BUILT_DAT.is_file():
         raise FileNotFoundError(f"Missing built archive: {BUILT_DAT} (run tools/sbx/ui/pack_ui.py first)")
     if not BUILT_DLL.is_file():
@@ -45,127 +118,37 @@ def build_release(version: str = "v0.1") -> Path:
     shutil.copy2(BUILT_DAT, dist_dir / "extendSBX_EN.dat")
     shutil.copy2(BUILT_DLL, dist_dir / "winmm.dll")
 
+    dat_size = (dist_dir / "extendSBX_EN.dat").stat().st_size
+    dll_size = (dist_dir / "winmm.dll").stat().st_size
     dat_hash = sha256(dist_dir / "extendSBX_EN.dat")
     dll_hash = sha256(dist_dir / "winmm.dll")
 
-    apply_bat = """@echo off
-setlocal
-for %%I in ("%~dp0.") do set "PATCH_DIR=%%~fI"
-
-if not "%~1"=="" (
-    for %%I in ("%~1\\.") do set "GAME_DIR=%%~fI"
-) else if exist "%CD%\\SBXtream.exe" (
-    for %%I in ("%CD%\\.") do set "GAME_DIR=%%~fI"
-) else (
-    set "GAME_DIR=%PATCH_DIR%"
-)
-
-if not exist "%GAME_DIR%\\SBXtream.exe" (
-    echo Error: SBXtream.exe not found in "%GAME_DIR%".
-    echo Place all files in your Twinkle Crusaders Starlit Brave Xtream folder and run apply_patch.bat,
-    echo or drag-and-drop the game folder onto apply_patch.bat.
-    pause
-    exit /b 1
-)
-
-if not exist "%GAME_DIR%\\archive.ini" (
-    echo Error: archive.ini not found in "%GAME_DIR%".
-    pause
-    exit /b 1
-)
-
-if not exist "%GAME_DIR%\\archive.ini.orig" (
-    echo Backing up original archive.ini to archive.ini.orig...
-    copy /Y "%GAME_DIR%\\archive.ini" "%GAME_DIR%\\archive.ini.orig" >nul
-)
-
-if /I "%PATCH_DIR%"=="%GAME_DIR%" (
-    if not exist "%GAME_DIR%\\extendSBX_EN.dat" (
-        echo Error: extendSBX_EN.dat not found in "%GAME_DIR%".
-        pause
-        exit /b 1
-    )
-    if not exist "%GAME_DIR%\\winmm.dll" (
-        echo Error: winmm.dll not found in "%GAME_DIR%".
-        pause
-        exit /b 1
-    )
-    echo Patch files already in game folder ^(skipping copy^)...
-) else (
-    echo Copying extendSBX_EN.dat...
-    copy /Y "%PATCH_DIR%\\extendSBX_EN.dat" "%GAME_DIR%\\extendSBX_EN.dat" >nul
-    if errorlevel 1 (
-        echo Error: Failed to copy extendSBX_EN.dat. Make sure the game is closed.
-        pause
-        exit /b 1
+    manifest = {
+        "version": version,
+        "files": {
+            "extendSBX_EN.dat": {"sha256": dat_hash, "size": dat_size},
+            "winmm.dll": {"sha256": dll_hash, "size": dll_size},
+        },
+    }
+    (dist_dir / "patch_manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
 
-    echo Copying winmm.dll...
-    copy /Y "%PATCH_DIR%\\winmm.dll" "%GAME_DIR%\\winmm.dll" >nul
-    if errorlevel 1 (
-        echo Error: Failed to copy winmm.dll. Make sure the game is closed.
-        pause
-        exit /b 1
-    )
-)
+    built_bins = build_patcher_binaries(dist_dir, version, selected_targets=selected_targets)
+    unix_exec_names = {p.name for _, p, is_exec in built_bins if is_exec}
 
-echo Updating archive.ini ^(prepending file=extendSBX_EN.dat^)...
-> "%GAME_DIR%\\archive.ini.tmp" echo file=extendSBX_EN.dat
-for /f "usebackq delims=" %%L in ("%GAME_DIR%\\archive.ini.orig") do (
-    if /I not "%%L"=="file=extendSBX_EN.dat" (
-        >> "%GAME_DIR%\\archive.ini.tmp" echo %%L
-    )
-)
-move /Y "%GAME_DIR%\\archive.ini.tmp" "%GAME_DIR%\\archive.ini" >nul
-if errorlevel 1 (
-    echo Error: Failed to update archive.ini. Make sure the game is closed and folder is writable.
-    pause
-    exit /b 1
-)
+    patcher_lines = []
+    hash_lines = [
+        f"  - extendSBX_EN.dat       : {dat_hash}",
+        f"  - winmm.dll              : {dll_hash}",
+    ]
+    for target_key, bin_path, _ in built_bins:
+        bin_hash = sha256(bin_path)
+        patcher_lines.append(f"  - {bin_path.name:<23}: Cross-platform native GUI patcher ({target_key})")
+        hash_lines.append(f"  - {bin_path.name:<23}: {bin_hash}")
 
-echo.
-echo Done! Twinkle Crusaders Starlit Brave Xtream English Patch installed ^(original .dat files untouched^).
-echo Launch SBXtream.exe to play.
-pause
-"""
-    (dist_dir / "apply_patch.bat").write_text(apply_bat, encoding="ascii", newline="\r\n")
-
-    uninstall_bat = """@echo off
-setlocal
-for %%I in ("%~dp0.") do set "PATCH_DIR=%%~fI"
-
-if not "%~1"=="" (
-    for %%I in ("%~1\\.") do set "GAME_DIR=%%~fI"
-) else if exist "%CD%\\SBXtream.exe" (
-    for %%I in ("%CD%\\.") do set "GAME_DIR=%%~fI"
-) else (
-    set "GAME_DIR=%PATCH_DIR%"
-)
-
-if not exist "%GAME_DIR%\\SBXtream.exe" (
-    echo Error: SBXtream.exe not found in "%GAME_DIR%".
-    echo Run uninstall_patch.bat from your game folder or drag-and-drop the game folder onto it.
-    pause
-    exit /b 1
-)
-
-if exist "%GAME_DIR%\\archive.ini.orig" (
-    echo Restoring original archive.ini...
-    copy /Y "%GAME_DIR%\\archive.ini.orig" "%GAME_DIR%\\archive.ini" >nul
-)
-
-for %%F in (extendSBX_EN.dat winmm.dll tc_sbx_patch.log) do (
-    if exist "%GAME_DIR%\\%%F" (
-        echo Removing %%F...
-        del /F /Q "%GAME_DIR%\\%%F"
-    )
-)
-
-echo.
-echo Done! English patch uninstalled and original game restored.
-pause
-"""
-    (dist_dir / "uninstall_patch.bat").write_text(uninstall_bat, encoding="ascii", newline="\r\n")
+    patcher_block = "\n".join(patcher_lines)
+    hash_block = "\n".join(hash_lines)
 
     readme = f"""Twinkle Crusaders -Starlit Brave!! Xtream- (SBXtream) - English Translation Patch ({version})
 =========================================================================================
@@ -174,43 +157,65 @@ Target version:
   - Twinkle Crusaders Starlit Brave Xtream PC v1.19 (SBXtream.exe, extendSBX119.dat)
 
 What's Included:
-  - extendSBX_EN.dat    : Non-destructive GAMEDAT PAC2 override archive containing:
-                          * 100% translated script (1,201 / 1,201 rows, full QC)
-                          * Localized GAME.ini window title ("Twinkle Crusaders Starlit Brave Xtream!!")
-                          * {epa_count} localized UI, Menu, Select, Battle, Card, EX & Trophy .EPA sheets
-  - winmm.dll           : 32-bit in-memory engine patch for SBXtream.exe:
-                          * Embedded Barlow Semi Condensed proportional font renderer
-                          * Pixel-accurate English word-wrap & 2x line-slot budget
-                          * Backlog ASCII speaker & word-wrap fixes
-                          * Save/load thumbnail ASCII fix
-  - apply_patch.bat     : One-click non-destructive installer
-  - uninstall_patch.bat : One-click uninstaller
+  - extendSBX_EN.dat       : Non-destructive GAMEDAT PAC2 override archive containing:
+                             * 100% translated script (1,201 / 1,201 rows, full QC)
+                             * Localized GAME.ini window title ("Twinkle Crusaders Starlit Brave Xtream!!")
+                             * {epa_count} localized UI, Menu, Select, Battle, Card, EX & Trophy .EPA sheets
+  - winmm.dll              : 32-bit in-memory engine patch for SBXtream.exe:
+                             * Embedded Barlow Semi Condensed proportional font renderer
+                             * Pixel-accurate English word-wrap & 2x line-slot budget
+                             * Backlog ASCII speaker & word-wrap fixes
+                             * Save/load thumbnail ASCII fix
+  - patch_manifest.json    : Verified SHA-256 manifest checked automatically by the GUI patcher
+{patcher_block}
 
-Installation:
-  1. Make sure your game is updated to v1.19 and closed.
-  2. Extract all files from this zip into your SBXtream game folder (next to SBXtream.exe),
-     or drag-and-drop the game folder onto apply_patch.bat.
-  3. Run apply_patch.bat. (None of the original *.dat files are modified.)
-  4. Launch SBXtream.exe.
+Installation (Windows, Linux / Steam Deck, macOS):
+  1. Make sure your game is updated to PC v1.19 and closed.
+  2. Extract this zip to any folder (keep the patcher binary alongside extendSBX_EN.dat,
+     winmm.dll, and patch_manifest.json).
+  3. Launch the patcher for your OS:
+     - Windows            : Double-click SBX_Patcher.exe
+     - Linux / Steam Deck : Run ./SBX_Patcher-linux-amd64 (or -linux-arm64)
+     - macOS              : Run ./SBX_Patcher-macos-arm64 (Apple Silicon) or -macos-amd64 (Intel)
+                            (If Gatekeeper warns on first launch: right-click -> Open, or run
+                             `xattr -d com.apple.quarantine ./SBX_Patcher-macos-arm64`)
+  4. Select or drag-and-drop your SBXtream game folder into the window and click "Install Patch".
+     (Original *.dat files and SBXtream.exe are never modified.)
+
+Linux / Steam Deck / macOS (Wine, Proton, Lutris, CrossOver, Whisky):
+  - Wine/Proton loads its built-in winmm.dll by default, which skips the English font & word-wrap
+    hooks unless a native DLL override is configured.
+  - The GUI patcher detects Wine/Proton prefixes automatically and can write
+    "winmm"="native,builtin" to user.reg (with a user.reg.sbx_orig backup), OR copy the
+    Steam / Proton launch option in one click:
+      WINEDLLOVERRIDES="winmm=n,b" %command%
+  - Direct Wine command:
+      WINEDLLOVERRIDES="winmm=n,b" wine SBXtream.exe
+
+Headless / CLI Usage (optional, works on all platforms):
+  ./SBX_Patcher-linux-amd64 --install --game /path/to/SBXtream [--configure-wine]
+  ./SBX_Patcher-linux-amd64 --uninstall --game /path/to/SBXtream
+  ./SBX_Patcher-linux-amd64 --status --game /path/to/SBXtream
 
 Uninstall:
-  - Run uninstall_patch.bat (or restore archive.ini.orig -> archive.ini and delete
-    extendSBX_EN.dat and winmm.dll).
+  - Open the GUI patcher, select your SBXtream folder, and click "Uninstall Patch"
+    (or restore archive.ini.orig -> archive.ini and delete extendSBX_EN.dat and winmm.dll).
 
 Verified SHA-256 Hashes:
-  - extendSBX_EN.dat : {dat_hash}
-  - winmm.dll        : {dll_hash}
+{hash_block}
 """
-    (dist_dir / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n")
+    (dist_dir / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for p in sorted(dist_dir.iterdir()):
-            zf.write(p, arcname=p.name)
+            _write_zip_entry(zf, p, arcname=p.name, executable=(p.name in unix_exec_names))
 
     zip_hash = sha256(zip_path)
     print(f"Built {dist_dir}")
-    print(f"  extendSBX_EN.dat : {(dist_dir / 'extendSBX_EN.dat').stat().st_size:>10,} bytes ({epa_count} EPAs + script + GAME.ini) sha256={dat_hash[:16]}...")
-    print(f"  winmm.dll        : {(dist_dir / 'winmm.dll').stat().st_size:>10,} bytes sha256={dll_hash[:16]}...")
+    print(f"  extendSBX_EN.dat : {dat_size:>10,} bytes ({epa_count} EPAs + script + GAME.ini) sha256={dat_hash[:16]}...")
+    print(f"  winmm.dll        : {dll_size:>10,} bytes sha256={dll_hash[:16]}...")
+    for target_key, bin_path, _ in built_bins:
+        print(f"  {bin_path.name:<23}: {bin_path.stat().st_size:>10,} bytes ({target_key})")
     print(f"Built {zip_path} ({zip_path.stat().st_size:,} bytes, sha256={zip_hash})")
     return zip_path
 
@@ -218,8 +223,15 @@ Verified SHA-256 Hashes:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--version", default="v0.1")
+    ap.add_argument(
+        "--targets",
+        help="Optional comma-separated GOOS/GOARCH list (default: all 5 desktop targets)",
+    )
     args = ap.parse_args()
-    build_release(args.version)
+    selected = None
+    if args.targets:
+        selected = {t.strip() for t in args.targets.split(",") if t.strip()}
+    build_release(args.version, selected_targets=selected)
     return 0
 
 
