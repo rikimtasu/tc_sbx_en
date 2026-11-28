@@ -223,57 +223,188 @@ def loc_sys_sbxsw_001() -> int:
     return 1
 
 
-def _draw_teal_pill_label(
+STATUS_NAMES: dict[str, str] = {
+    "sb_status_btn_28.def": "Synn",
+    "sb_status_btn_29.def": "Synn (Demon)",
+    "sb_status_btn_01.def": "Nanaka",
+    "sb_status_btn_30.def": "Nanaka (Demon)",
+    "sb_status_btn_02.def": "Lolotte",
+    "sb_status_btn_03.def": "Misa",
+    "sb_status_btn_04.def": "Ria",
+    "sb_status_btn_05.def": "Azel",
+    "sb_status_btn_13.def": "Macaron",
+    "sb_status_btn_57.def": "Illear",
+    "sb_status_btn_56.def": "Lullshare",
+    "sb_status_btn_51.def": "Kururu",
+    "sb_status_btn_53.def": "Chairman",
+    "sb_status_btn_50.def": "Masaki",
+    "sb_status_btn_55.def": "Lilian",
+    "sb_status_btn_15.def": "Feena",
+    "sb_status_btn_17.def": "Yui",
+    "sb_status_btn_19.def": "Temari",
+    "sb_status_btn_21.def": "Chelsea",
+    "sb_status_btn_24.def": "Rin",
+    "sb_status_btn_25.def": "Sakuyahime",
+    "sb_status_btn_26.def": "Kayoko",
+    "sb_status_btn_09.def": "Melilot",
+    "sb_status_btn_06.def": "Sally-chan",
+    "sb_status_btn_31.def": "Eauderourke",
+    "sb_status_btn_32.def": "Arden",
+    "sb_status_btn_33.def": "Pasta",
+    "sb_status_btn_34.def": "Soltia",
+    "sb_status_btn_35.def": "Bylous",
+    "sb_status_btn_36.def": "Bylous (Berserk)",
+    "sb_status_btn_38.def": "Demon Mob N",
+    "sb_status_btn_39.def": "Demon Mob S",
+    "sb_status_btn_40.def": "Demon Mob P",
+    "sb_status_btn_41.def": "Cat Demon N",
+    "sb_status_btn_42.def": "Cat Demon S",
+    "sb_status_btn_43.def": "Cat Demon P",
+    "sb_status_btn_37.def": "Paqy Demon",
+    "sb_status_btn_60.def": "Shel",
+    "sb_status_btn_27.def": "Tsubame",
+}
+
+# Solid-fill clear width (px from button left) before 8px fade into portrait,
+# sized per button to erase 100% of original JP text + outline without over-covering portraits.
+STATUS_SOLID_CLEAR: dict[str, int] = {
+    "sb_status_btn_27.def": 68,   # 燕
+    "sb_status_btn_04.def": 68,   # リア
+    "sb_status_btn_24.def": 68,   # りん
+    "sb_status_btn_28.def": 72,   # シン
+    "sb_status_btn_50.def": 74,   # 真樹
+    "sb_status_btn_03.def": 74,   # 聖沙
+    "sb_status_btn_57.def": 74,   # イレア
+    "sb_status_btn_33.def": 74,   # パスタ
+    "sb_status_btn_05.def": 76,   # アゼル
+    "sb_status_btn_17.def": 76,   # 結衣
+    "sb_status_btn_19.def": 76,   # 手鞠
+    "sb_status_btn_51.def": 76,   # クルル
+    "sb_status_btn_01.def": 78,   # ナナカ
+    "sb_status_btn_53.def": 80,   # 委員長
+    "sb_status_btn_60.def": 80,   # シエル
+    "sb_status_btn_15.def": 82,   # フィーナ
+    "sb_status_btn_26.def": 84,   # 佳代子
+    "sb_status_btn_55.def": 88,   # リリアン
+    "sb_status_btn_09.def": 90,   # メリロット
+    "sb_status_btn_32.def": 90,   # アーディン
+    "sb_status_btn_02.def": 90,   # ロロット
+    "sb_status_btn_31.def": 92,   # オデローク
+    "sb_status_btn_35.def": 90,   # バイラス
+    "sb_status_btn_56.def": 92,   # ルルシェ
+    "sb_status_btn_13.def": 92,   # マカロン
+    "sb_status_btn_34.def": 93,   # ソルティア
+    "sb_status_btn_21.def": 94,   # チェルシー
+    "sb_status_btn_29.def": 98,   # シン(魔王)
+    "sb_status_btn_30.def": 102,  # ナナカ(魔族)
+    "sb_status_btn_38.def": 104,  # ザコ魔族N
+    "sb_status_btn_39.def": 100,  # ザコ魔族S
+    "sb_status_btn_40.def": 100,  # ザコ魔族P
+    "sb_status_btn_41.def": 102,  # ネコ魔族N
+    "sb_status_btn_42.def": 100,  # ネコ魔族S
+    "sb_status_btn_43.def": 100,  # ネコ魔族P
+    "sb_status_btn_06.def": 106,  # サリーちゃん
+    "sb_status_btn_25.def": 108,  # 卯花之佐久夜姫
+    "sb_status_btn_37.def": 110,  # パッキー魔族
+    "sb_status_btn_36.def": 120,  # バイラス(暴走)
+}
+
+TUTO_TITLES: dict[str, str] = {
+    "sb_tuto_btn_01.def": "Basic Combat",
+    "sb_tuto_btn_02.def": "Unison Attack",
+    "sb_tuto_btn_03.def": "Rumble Attack",
+    "sb_tuto_btn_04.def": "Assist",
+    "sb_tuto_btn_05.def": "Watch Out for EX Attacks",
+    "sb_tuto_btn_06.def": "Evolved EX Attacks",
+    "sb_tuto_btn_07.def": "Break Through Barriers",
+    "sb_tuto_btn_21.def": "Shel",
+    "sb_tuto_btn_08.def": "Feena Fam Earthlight",
+    "sb_tuto_btn_09.def": "Yui Inaba",
+    "sb_tuto_btn_10.def": "Temari Tokura",
+    "sb_tuto_btn_11.def": "Chelsea Arcot",
+    "sb_tuto_btn_12.def": "Rin Tohsaka",
+    "sb_tuto_btn_13.def": "Unohana no Sakuya Hime",
+    "sb_tuto_btn_14.def": "Kayoko Kanou",
+    "sb_tuto_btn_22.def": "Tsubame Matsunaga",
+    "sb_tuto_btn_15.def": "Azel",
+    "sb_tuto_btn_16.def": "Macaron",
+    "sb_tuto_btn_17.def": "Illear",
+    "sb_tuto_btn_18.def": "Lullshare",
+    "sb_tuto_btn_19.def": "Lilian",
+    "sb_tuto_btn_20.def": "Magical Girl Committee",
+}
+
+
+def _find_pill_inner_y(arr: np.ndarray) -> tuple[int, int]:
+    """Detect exact inner vertical bounds (y0, y1) inside the mint-green pill border."""
+    h, w = arr.shape[:2]
+    cx = min(w - 1, max(0, w // 2))
+    col = arr[:, cx]
+    is_green = (col[:, 0] < 35) & (col[:, 1] > 225) & (col[:, 2] > 120) & (col[:, 3] > 200)
+    top_candidates = np.where(is_green[: min(6, h)])[0]
+    bot_candidates = np.where(is_green[max(0, h - 6) :])[0] + max(0, h - 6)
+    if len(top_candidates) and len(bot_candidates):
+        top_g = int(top_candidates[0])
+        bot_g = int(bot_candidates[-1])
+        # Skip 3px (green border, inner rim, bevel) on top and 2px (bevel/rim, green) on bottom
+        return top_g + 3, bot_g - 2
+    return 4, h - 4
+
+
+def _draw_pill_label(
     im: Image.Image,
     rect: list[int],
     text: str,
     keep_right_portrait: bool,
     clean_grad: np.ndarray | None = None,
-    clear_end_x: int = 92,
+    solid_clear_x: int = 92,
+    stroke_fill: tuple[int, int, int, int] = (0, 145, 215, 255),
 ) -> None:
     x, y, w, h = rect
     arr = np.array(im.crop((x, y, x + w, y + h)), dtype=np.uint8)
-    # Use pristine dark-teal gradient (never sample x=5..8 where wide JP glyphs or cyan outlines sit!)
-    if clean_grad is not None and len(clean_grad) == h:
-        grad = clean_grad
+    iy0, iy1 = _find_pill_inner_y(arr)
+    inner_h = iy1 - iy0
+    if clean_grad is not None and len(clean_grad) >= inner_h:
+        grad = clean_grad[:inner_h]
     else:
-        grad = np.median(arr[:, 5:8, :], axis=1).astype(np.uint8)
+        grad = np.median(arr[iy0:iy1, 6:10, :], axis=1).astype(np.uint8)
+
     if keep_right_portrait:
-        # Clear JP text area completely with clean dark-teal gradient and smoothly blend into right portrait
-        end_x = min(w - 6, clear_end_x)
-        fade_w = 12
-        for py in range(4, h - 4):
-            arr[py, 5 : end_x - fade_w] = grad[py]
-            for k, px in enumerate(range(end_x - fade_w, end_x)):
-                t = k / float(fade_w)
-                arr[py, px, :3] = (grad[py, :3] * (1.0 - t) + arr[py, px, :3] * t).astype(np.uint8)
+        solid_end = min(w - 12, max(20, solid_clear_x))
+        fade_w = 8
+        fade_end = min(w - 6, solid_end + fade_w)
+        for k_y, py in enumerate(range(iy0, iy1)):
+            g = grad[k_y]
+            arr[py, 5:solid_end] = g
+            for k, px in enumerate(range(solid_end, fade_end)):
+                t = (k + 1) / float(max(1, fade_end - solid_end + 1))
+                arr[py, px, :3] = (g[:3] * (1.0 - t) + arr[py, px, :3] * t).astype(np.uint8)
         im.paste(Image.fromarray(arr, "RGBA"), (x, y))
         draw_text_in_box(
             im,
-            (x + 6, y + 3, x + min(w - 8, max(end_x + 14, 114)), y + h - 3),
+            (x + 7, y + iy0, x + min(w - 8, max(solid_end + 10, 114)), y + iy1),
             text,
             start_size=20,
             min_size=10,
             fill=(255, 255, 255, 255),
-            stroke_fill=(0, 145, 215, 255),
+            stroke_fill=stroke_fill,
             stroke_width=1.8,
             font_path=CONDENSED,
             align="left",
             pad_x=2,
         )
     else:
-        # Full-width teal tutorial button: fill entire interior x=6..w-6, y=4..h-4
-        for py in range(4, h - 4):
-            arr[py, 6:w - 6] = grad[py]
+        for k_y, py in enumerate(range(iy0, iy1)):
+            arr[py, 6 : w - 6] = grad[k_y]
         im.paste(Image.fromarray(arr, "RGBA"), (x, y))
         draw_text_in_box(
             im,
-            (x + 8, y + 3, x + w - 8, y + h - 3),
+            (x + 9, y + iy0, x + w - 8, y + iy1),
             text,
             start_size=21,
             min_size=11,
             fill=(255, 255, 255, 255),
-            stroke_fill=(0, 130, 200, 255),
+            stroke_fill=stroke_fill,
             stroke_width=1.8,
             font_path=CONDENSED,
             align="left",
@@ -281,115 +412,161 @@ def _draw_teal_pill_label(
         )
 
 
+def _sample_pill_inner_grad(im: Image.Image, rect: list[int], col_x0: int, col_x1: int) -> np.ndarray:
+    x, y, w, h = rect
+    arr = np.array(im.crop((x, y, x + w, y + h)), dtype=np.uint8)
+    iy0, iy1 = _find_pill_inner_y(arr)
+    return np.median(arr[iy0:iy1, col_x0:col_x1, :], axis=1).astype(np.uint8)
+
+
+def _replace_header_subtitle(
+    im: Image.Image,
+    erase_box: tuple[int, int, int, int],
+    text_box: tuple[int, int, int, int],
+    text: str,
+) -> None:
+    """Erase Japanese subtitle on red-orange header banner while preserving stars, then draw EN subtitle."""
+    arr = np.array(im, dtype=np.uint8)
+    x0, y0, x1, y1 = erase_box
+    # Horizontal gradient is uniform across x on the left margin (x=4..12)
+    ref = np.median(arr[y0:y1, 4:12, :], axis=1).astype(np.uint8)
+    for dy, py in enumerate(range(y0, y1)):
+        # Only overwrite pixels inside erase_box; on the far right (last 5 px) skip bright non-blue star pixels
+        for px in range(x0, x1):
+            r, g, b, a = int(arr[py, px, 0]), int(arr[py, px, 1]), int(arr[py, px, 2]), int(arr[py, px, 3])
+            if px >= x1 - 5 and r > 235 and g > 220 and b > 220:
+                # Preserve white/yellow star pixel touching right edge
+                continue
+            arr[py, px] = ref[dy]
+    im.paste(Image.fromarray(arr, "RGBA"), (0, 0))
+    draw_text_in_box(
+        im,
+        text_box,
+        text,
+        start_size=16,
+        min_size=11,
+        fill=(255, 255, 255, 255),
+        stroke_fill=(0, 152, 248, 255),
+        stroke_width=2.0,
+        font_path=ITALIC_FONT,
+        align="center",
+        pad_x=4,
+    )
+
+
 def loc_sb_status_files01() -> int:
     im = Image.open(ORIG_DIR / "sb_status_files01.EPA.png").convert("RGBA")
     rects = json.loads(RECTS_PATH.read_text(encoding="utf-8"))["sb_status_files01.epa"]
     by_def = {r["def"].lower(): r["rect"] for r in rects}
-    # Sample clean dark-teal pill gradient ONCE from Synn's card (sb_status_btn_28) at x=54..62 (pure teal, zero text/portrait!)
-    sx, sy, sw, sh = by_def["sb_status_btn_28.def"]
-    s_arr = np.array(im.crop((sx, sy, sx + sw, sy + sh)), dtype=np.uint8)
-    clean_teal_grad = np.median(s_arr[:, 54:62, :], axis=1).astype(np.uint8)
+    # Sample clean dark-teal pill gradient ONCE from Synn's card (sb_status_btn_28) at x=54..62
+    clean_teal_grad = _sample_pill_inner_grad(im, by_def["sb_status_btn_28.def"], 54, 62)
 
-    # Wide JP cards where JP text extends past x=92 over the portrait edge (e.g. Bylous (Berserk) バイラス(暴走) reaches x=122)
-    wide_clear = {
-        "sb_status_btn_36.def": 124,  # バイラス(暴走)
-        "sb_status_btn_25.def": 114,  # 卯花之佐久夜姫
-        "sb_status_btn_29.def": 102,  # シン(魔王)
-        "sb_status_btn_30.def": 108,  # ナナカ(魔族)
-        "sb_status_btn_31.def": 102,  # オデローク
-        "sb_status_btn_37.def": 110,  # パッキー魔族
-        "sb_status_btn_38.def": 104,  # ザコ魔族N
-        "sb_status_btn_39.def": 104,  # ザコ魔族S
-        "sb_status_btn_40.def": 104,  # ザコ魔族P
-        "sb_status_btn_41.def": 104,  # ネコ魔族N
-        "sb_status_btn_42.def": 104,  # ネコ魔族S
-        "sb_status_btn_43.def": 104,  # ネコ魔族P
-    }
-    names = {
-        "sb_status_btn_28.def": "Synn",
-        "sb_status_btn_29.def": "Synn (Demon)",
-        "sb_status_btn_01.def": "Nanaka",
-        "sb_status_btn_30.def": "Nanaka (Demon)",
-        "sb_status_btn_02.def": "Lolotte",
-        "sb_status_btn_03.def": "Misa",
-        "sb_status_btn_04.def": "Ria",
-        "sb_status_btn_05.def": "Azel",
-        "sb_status_btn_13.def": "Macaron",
-        "sb_status_btn_57.def": "Illear",
-        "sb_status_btn_56.def": "Lullshare",
-        "sb_status_btn_51.def": "Kururu",
-        "sb_status_btn_53.def": "Chairman",
-        "sb_status_btn_50.def": "Masaki",
-        "sb_status_btn_55.def": "Lilian",
-        "sb_status_btn_15.def": "Feena",
-        "sb_status_btn_17.def": "Yui",
-        "sb_status_btn_19.def": "Temari",
-        "sb_status_btn_21.def": "Chelsea",
-        "sb_status_btn_24.def": "Rin",
-        "sb_status_btn_25.def": "Sakuyahime",
-        "sb_status_btn_26.def": "Kayoko",
-        "sb_status_btn_09.def": "Melilot",
-        "sb_status_btn_06.def": "Sally-chan",
-        "sb_status_btn_31.def": "Eauderourke",
-        "sb_status_btn_32.def": "Arden",
-        "sb_status_btn_33.def": "Pasta",
-        "sb_status_btn_34.def": "Soltia",
-        "sb_status_btn_35.def": "Bylous",
-        "sb_status_btn_36.def": "Bylous (Berserk)",
-        "sb_status_btn_38.def": "Demon Mob N",
-        "sb_status_btn_39.def": "Demon Mob S",
-        "sb_status_btn_40.def": "Demon Mob P",
-        "sb_status_btn_41.def": "Cat Demon N",
-        "sb_status_btn_42.def": "Cat Demon S",
-        "sb_status_btn_43.def": "Cat Demon P",
-        "sb_status_btn_37.def": "Paqy Demon",
-        "sb_status_btn_60.def": "Shel",
-        "sb_status_btn_27.def": "Tsubame",
-    }
     for r in rects:
         df = r["def"].lower()
-        nm = names.get(df)
+        nm = STATUS_NAMES.get(df)
         if nm:
-            _draw_teal_pill_label(
-                im, r["rect"], nm, keep_right_portrait=True,
-                clean_grad=clean_teal_grad, clear_end_x=wide_clear.get(df, 92),
+            _draw_pill_label(
+                im,
+                r["rect"],
+                nm,
+                keep_right_portrait=True,
+                clean_grad=clean_teal_grad,
+                solid_clear_x=STATUS_SOLID_CLEAR.get(df, 92),
+                stroke_fill=(0, 145, 215, 255),
             )
     im.save(EN_DIR / "sb_status_files01.EPA.png")
+    return 1
+
+
+def loc_sb_status_bg03() -> int:
+    im = Image.open(ORIG_DIR / "sb_status_bg03.EPA.png").convert("RGBA")
+    _replace_header_subtitle(
+        im,
+        erase_box=(44, 59, 293, 77),
+        text_box=(36, 56, 296, 78),
+        text="Select a character.",
+    )
+    im.save(EN_DIR / "sb_status_bg03.EPA.png")
+    return 1
+
+
+def loc_sb_status_bg04() -> int:
+    im = Image.open(ORIG_DIR / "sb_status_bg04.EPA.png").convert("RGBA")
+    rects = json.loads(RECTS_PATH.read_text(encoding="utf-8"))["sb_status_files01.epa"]
+    by_def = {r["def"].lower(): r for r in rects}
+    # sb_status_bg04.def has xpos=0, ypos=100; sample clean yellow gradient from Synn's card at x=54..62
+    synn = by_def["sb_status_btn_28.def"]
+    sx, sy = synn["pos"][0], synn["pos"][1] - 100
+    sw, sh = synn["rect"][2], synn["rect"][3]
+    clean_yellow_grad = _sample_pill_inner_grad(im, [sx, sy, sw, sh], 54, 62)
+
+    for r in rects:
+        df = r["def"].lower()
+        nm = STATUS_NAMES.get(df)
+        if nm and "pos" in r:
+            bx, by = r["pos"][0], r["pos"][1] - 100
+            bw, bh = r["rect"][2], r["rect"][3]
+            _draw_pill_label(
+                im,
+                [bx, by, bw, bh],
+                nm,
+                keep_right_portrait=True,
+                clean_grad=clean_yellow_grad,
+                solid_clear_x=STATUS_SOLID_CLEAR.get(df, 92),
+                stroke_fill=(242, 138, 0, 255),
+            )
+    im.save(EN_DIR / "sb_status_bg04.EPA.png")
     return 1
 
 
 def loc_sb_tuto_files01() -> int:
     im = Image.open(ORIG_DIR / "sb_tuto_files01.EPA.png").convert("RGBA")
     rects = json.loads(RECTS_PATH.read_text(encoding="utf-8"))["sb_tuto_files01.epa"]
-    titles = {
-        "sb_tuto_btn_01.def": "Basic Combat",
-        "sb_tuto_btn_02.def": "Unison Attack",
-        "sb_tuto_btn_03.def": "Rumble Attack",
-        "sb_tuto_btn_04.def": "Assist",
-        "sb_tuto_btn_05.def": "Watch Out for EX Attacks",
-        "sb_tuto_btn_06.def": "Evolved EX Attacks",
-        "sb_tuto_btn_07.def": "Break Through Barriers",
-        "sb_tuto_btn_21.def": "Shel",
-        "sb_tuto_btn_08.def": "Feena Fam Earthlight",
-        "sb_tuto_btn_09.def": "Yui Inaba",
-        "sb_tuto_btn_10.def": "Temari Tokura",
-        "sb_tuto_btn_11.def": "Chelsea Arcot",
-        "sb_tuto_btn_12.def": "Rin Tohsaka",
-        "sb_tuto_btn_13.def": "Unohana no Sakuya Hime",
-        "sb_tuto_btn_14.def": "Kayoko Kanou",
-        "sb_tuto_btn_22.def": "Tsubame Matsunaga",
-        "sb_tuto_btn_15.def": "Azel",
-        "sb_tuto_btn_16.def": "Macaron",
-        "sb_tuto_btn_17.def": "Illear",
-        "sb_tuto_btn_18.def": "Lullshare",
-        "sb_tuto_btn_19.def": "Lilian",
-        "sb_tuto_btn_20.def": "Magical Girl Committee",
-    }
+    by_def = {r["def"].lower(): r["rect"] for r in rects}
+    clean_teal_grad = _sample_pill_inner_grad(im, by_def["sb_tuto_btn_01.def"], 250, 300)
     for r in rects:
-        nm = titles.get(r["def"].lower())
+        nm = TUTO_TITLES.get(r["def"].lower())
         if nm:
-            _draw_teal_pill_label(im, r["rect"], nm, keep_right_portrait=False)
+            _draw_pill_label(
+                im,
+                r["rect"],
+                nm,
+                keep_right_portrait=False,
+                clean_grad=clean_teal_grad,
+                stroke_fill=(0, 130, 200, 255),
+            )
     im.save(EN_DIR / "sb_tuto_files01.EPA.png")
+    return 1
+
+
+def loc_sb_tuto_bg03() -> int:
+    im = Image.open(ORIG_DIR / "sb_tuto_bg03.EPA.png").convert("RGBA")
+    _replace_header_subtitle(
+        im,
+        erase_box=(28, 54, 286, 72),
+        text_box=(20, 52, 290, 74),
+        text="Select a tutorial.",
+    )
+    rects = json.loads(RECTS_PATH.read_text(encoding="utf-8"))["sb_tuto_files01.epa"]
+    by_def = {r["def"].lower(): r for r in rects}
+    b1 = by_def["sb_tuto_btn_01.def"]
+    clean_yellow_grad = _sample_pill_inner_grad(
+        im, [b1["pos"][0], b1["pos"][1], b1["rect"][2], b1["rect"][3]], 250, 300
+    )
+    for r in rects:
+        nm = TUTO_TITLES.get(r["def"].lower())
+        if nm and "pos" in r:
+            bx, by = r["pos"][0], r["pos"][1]
+            bw, bh = r["rect"][2], r["rect"][3]
+            _draw_pill_label(
+                im,
+                [bx, by, bw, bh],
+                nm,
+                keep_right_portrait=False,
+                clean_grad=clean_yellow_grad,
+                stroke_fill=(242, 138, 0, 255),
+            )
+    im.save(EN_DIR / "sb_tuto_bg03.EPA.png")
     return 1
 
 
@@ -449,7 +626,10 @@ def main() -> int:
     n += loc_sbx_sl_files01()
     n += loc_sys_sbxsw_001()
     n += loc_sb_status_files01()
+    n += loc_sb_status_bg03()
+    n += loc_sb_status_bg04()
     n += loc_sb_tuto_files01()
+    n += loc_sb_tuto_bg03()
     n += loc_phase_banners()
     print(f"Localized {n} Tier 1 menu/phase sheets.")
     return 0

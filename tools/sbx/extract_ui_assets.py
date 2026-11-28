@@ -43,7 +43,7 @@ def classify_target_ui(kl: str, pss_en_stems: set[str], rem_en_stems: set[str]) 
     # Tier 1: Core menus, title, save/load, mode select, char/stage/team select, results, cards
     if kl.startswith((
         "sb_main_", "sb_title_", "sbx_", "sbb_", "sys_sbx",
-        "sb_status_files", "sb_tuto_",
+        "sb_status_files", "sb_status_bg", "sb_tuto_",
     )):
         return "tier1_menu_mode"
     if kl.startswith("btx_") and not re.match(r"^btx_cs_char\d", kl):

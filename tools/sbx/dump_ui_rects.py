@@ -12,6 +12,8 @@ OUT_PATH = Path("work/ui_rects.json")
 
 SRC_RE = re.compile(r"^src\s*=\s*(.+)$", re.I | re.M)
 FP_RE = re.compile(r"^filepos\s*=\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)", re.I | re.M)
+XPOS_RE = re.compile(r"^xpos\s*=\s*(-?\d+)", re.I | re.M)
+YPOS_RE = re.compile(r"^ypos\s*=\s*(-?\d+)", re.I | re.M)
 
 
 def main() -> int:
@@ -49,7 +51,12 @@ def main() -> int:
                 if ms and mf:
                     src = ms.group(1).strip().lower()
                     x, y, w, h = (int(mf.group(k)) for k in range(1, 5))
-                    by_epa[src].append({"def": nm, "rect": [x, y, w, h], "arc": ap.name})
+                    entry: dict = {"def": nm, "rect": [x, y, w, h], "arc": ap.name}
+                    mx = XPOS_RE.search(txt)
+                    my = YPOS_RE.search(txt)
+                    if mx and my:
+                        entry["pos"] = [int(mx.group(1)), int(my.group(1))]
+                    by_epa[src].append(entry)
 
     for k in by_epa:
         by_epa[k].sort(key=lambda r: (r["rect"][1], r["rect"][0], r["def"]))
