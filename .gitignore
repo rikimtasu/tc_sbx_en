@@ -17,3 +17,6 @@ __pycache__/
 *.log
 replays/
 *.sbxrep.json
+pvp_config.json
+Launch_SBX_VS_CPU.bat
+locales/

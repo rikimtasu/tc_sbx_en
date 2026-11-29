@@ -475,24 +475,25 @@ func TestLocalReplayRecordAndPlayback(t *testing.T) {
 	}
 	_ = game.waitForPrefix(t, "LAUNCH")
 
-	// Simulate match decisions emitted by winmm.dll -> auto-saved on BATTLE_END
+	// By default Local/Hotseat should NOT auto-save replays on BATTLE_END
 	game.emit("REC_TURN 0 0 1 0 2")
 	game.emit("REC_TURN 1 1 2 1 0")
 	game.emit("REC_RUMBLE 0 2 3")
 	game.emit("REC_EX 0 0 56 14")
 	game.emit("BATTLE_END 0 4200 0 150 90")
+	time.Sleep(150 * time.Millisecond)
 
-	var reps []*ReplayFile
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		reps = ListReplayFiles(repDir)
-		if len(reps) == 1 {
-			break
-		}
-		time.Sleep(30 * time.Millisecond)
+	if reps := ListReplayFiles(repDir); len(reps) != 0 {
+		t.Fatalf("expected 0 auto-saved replays by default for Local/Hotseat, got %d", len(reps))
 	}
+
+	// Manual SaveCurrentReplay must still work even with auto-record off!
+	if _, err := sess.SaveCurrentReplay(); err != nil {
+		t.Fatalf("manual SaveCurrentReplay failed: %v", err)
+	}
+	reps := ListReplayFiles(repDir)
 	if len(reps) != 1 {
-		t.Fatalf("expected 1 auto-saved replay in %s, got %d", repDir, len(reps))
+		t.Fatalf("expected 1 manually saved replay in %s, got %d", repDir, len(reps))
 	}
 	rep := reps[0]
 	if rep.Winner != 0 || len(rep.Turns) != 2 || len(rep.Rumbles) != 1 || len(rep.ExEvents) != 1 {
@@ -500,6 +501,26 @@ func TestLocalReplayRecordAndPlayback(t *testing.T) {
 	}
 	if rep.Turns[0].TargetIdx != 2 || rep.Rumbles[0].P2Leader != 3 || rep.ExEvents[0].TriggerFrame != 14 {
 		t.Fatalf("recorded events mismatch: turns=%+v rumbles=%+v ex=%+v", rep.Turns, rep.Rumbles, rep.ExEvents)
+	}
+
+	// When user explicitly enables SetAutoRecordLocal(true), Hotseat auto-saves on BATTLE_END
+	sess.SetAutoRecordLocal(true)
+	if err := sess.ArmHotseat(true); err != nil {
+		t.Fatal(err)
+	}
+	_ = game.waitForPrefix(t, "LAUNCH")
+	game.emit("REC_TURN 0 0 1 0 1")
+	game.emit("BATTLE_END 1 0 3000 100 100")
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(ListReplayFiles(repDir)) == 2 {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if got := len(ListReplayFiles(repDir)); got != 2 {
+		t.Fatalf("expected 2 replays after enabling SetAutoRecordLocal(true), got %d", got)
 	}
 
 	// Now play the saved replay back and verify REP_* + ARM 4 + LAUNCH sequence!
@@ -526,5 +547,96 @@ func TestLocalReplayRecordAndPlayback(t *testing.T) {
 	}
 	if got := game.waitForPrefix(t, "LAUNCH"); got != "LAUNCH" {
 		t.Fatalf("expected LAUNCH for replay playback, got %q", got)
+	}
+}
+
+func TestVsCpuShortcutAndConfigPersistence(t *testing.T) {
+	game := startMockGameServer(t)
+	defer game.close()
+
+	sess := NewLobbySessionWithDiscovery(game.port, 0, nil)
+	defer sess.Close()
+
+	turbo := RulePresets()[1]
+	sess.UpdateRules(turbo)
+
+	if err := sess.ArmVsCPU(true); err != nil {
+		t.Fatal(err)
+	}
+	_ = game.waitForPrefix(t, "ROSTER 0 ")
+	_ = game.waitForPrefix(t, "ROSTER 1 ")
+	arm := game.waitForPrefix(t, "ARM 5 ")
+	lnch := game.waitForPrefix(t, "LAUNCH")
+	if !strings.HasPrefix(arm, "ARM 5 ") || lnch != "LAUNCH" {
+		t.Fatalf("expected ARM 5 + LAUNCH for VS CPU shortcut, got %q / %q", arm, lnch)
+	}
+
+	// Config persistence round-trip + default auto-record flags
+	tmp := t.TempDir()
+	cfgPath := tmp + `\pvp_config.json`
+	cfg := DefaultLobbyConfig()
+	if !cfg.AutoRecordOnline || cfg.AutoRecordLocal {
+		t.Fatalf("expected default AutoRecordOnline=true, AutoRecordLocal=false; got %v / %v", cfg.AutoRecordOnline, cfg.AutoRecordLocal)
+	}
+	cfg.Language = "ja"
+	cfg.Rules = turbo
+	cfg.P1Team = []int{1, 2, 3}
+	cfg.P2Team = []int{15, 24}
+	if err := SaveLobbyConfig(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded := LoadLobbyConfig(cfgPath)
+	if loaded.Language != "ja" || loaded.Rules.PresetName != turbo.PresetName || len(loaded.P1Team) != 3 || loaded.AutoRecordLocal {
+		t.Fatalf("config round-trip mismatch: %+v", loaded)
+	}
+
+	// Batch shortcut generation
+	batPath, err := CreateVsCpuShortcut(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(batPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "--vs-cpu") {
+		t.Fatalf("expected --vs-cpu in %s, got: %s", batPath, string(b))
+	}
+}
+
+func TestI18nLoadEditSaveAndReset(t *testing.T) {
+	dir := t.TempDir()
+	tr := NewI18n(dir, "ja")
+	if tr.Lang() != "ja" {
+		t.Fatalf("expected ja, got %q", tr.Lang())
+	}
+	origJA := tr.T("tab.lobby")
+	if origJA == "" || origJA == "tab.lobby" || origJA == "1. Lobby & Rooms" {
+		t.Fatalf("expected Japanese translation for tab.lobby, got %q", origJA)
+	}
+	tr.SetLang("zh")
+	origZH := tr.T("tab.lobby")
+	if origZH == "" || origZH == origJA || origZH == "1. Lobby & Rooms" {
+		t.Fatalf("expected Chinese translation for tab.lobby, got %q", origZH)
+	}
+
+	// Edit a Japanese string, save, reload in a fresh I18n instance
+	tr.SetLang("ja")
+	tr.SetValue("tab.lobby", "カスタムロビー")
+	if err := tr.SaveCurrent(); err != nil {
+		t.Fatal(err)
+	}
+
+	tr2 := NewI18n(dir, "ja")
+	if got := tr2.T("tab.lobby"); got != "カスタムロビー" {
+		t.Fatalf("expected saved custom translation to persist, got %q", got)
+	}
+
+	// Reset restores built-in Japanese default
+	if err := tr2.ResetCurrentToBuiltin(); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr2.T("tab.lobby"); got != origJA {
+		t.Fatalf("expected reset to restore %q, got %q", origJA, got)
 	}
 }

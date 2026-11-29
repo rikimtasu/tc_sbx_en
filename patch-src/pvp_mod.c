@@ -42,6 +42,7 @@
 #define PVP_NET_HOST      2
 #define PVP_NET_GUEST     3
 #define PVP_REPLAY        4
+#define PVP_VS_CPU        5
 
 #define REP_MAX_TURNS     512
 #define REP_MAX_RUMBLES   128
@@ -1403,11 +1404,11 @@ static void __cdecl detour_vscpu_battle_init(DWORD a, DWORD b) {
         g_pvp_mode = g_cfg.mode;
         g_local_side = (g_pvp_mode == PVP_NET_GUEST) ? 1 : 0;
         g_pvp_in_battle = TRUE;
-        /* Unlock the hidden 2-side manual control flag in SBXtream.exe! */
-        *GLOB_MANUAL_ENEMY = 1;
+        /* Unlock 2-side manual control except in VS CPU (where AI controls Side 1) */
+        *GLOB_MANUAL_ENEMY = (g_pvp_mode == PVP_VS_CPU) ? 0 : 1;
 
         pvp_zero(&g_hud, sizeof(g_hud));
-        g_hud.visible = TRUE;
+        g_hud.visible = (g_pvp_mode != PVP_VS_CPU);
         g_hud.is_replay = (g_pvp_mode == PVP_REPLAY);
         g_hud.is_netplay = (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST);
         g_hud.delay_frames = g_hud.is_netplay ? (int)g_gk_cfg.input_delay : 0;
@@ -1910,7 +1911,7 @@ static BOOL gekko_step_frame(void) {
 static void rec_emit_turn(int side, int cmd_type, int leader_idx, int target_idx) {
     char buf[128];
     int pos = 0;
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY || g_pvp_mode == PVP_VS_CPU) return;
     pos = pvp_append_str(buf, pos, sizeof(buf), "REC_TURN ");
     pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_turn_seq++);
     pos = pvp_append_str(buf, pos, sizeof(buf), " ");
@@ -1927,7 +1928,7 @@ static void rec_emit_turn(int side, int cmd_type, int leader_idx, int target_idx
 static void rec_emit_rumble(int p1_idx, int p2_idx) {
     char buf[96];
     int pos = 0;
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY || g_pvp_mode == PVP_VS_CPU) return;
     pos = pvp_append_str(buf, pos, sizeof(buf), "REC_RUMBLE ");
     pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_rumble_seq++);
     pos = pvp_append_str(buf, pos, sizeof(buf), " ");
@@ -1940,7 +1941,7 @@ static void rec_emit_rumble(int p1_idx, int p2_idx) {
 static void rec_emit_ex(int side, DWORD ex_key, int trigger_frame) {
     char buf[112];
     int pos = 0;
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY || g_pvp_mode == PVP_VS_CPU) return;
     pos = pvp_append_str(buf, pos, sizeof(buf), "REC_EX ");
     pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_ex_seq++);
     pos = pvp_append_str(buf, pos, sizeof(buf), " ");
@@ -2085,7 +2086,7 @@ static void __fastcall detour_cmd_ui_dtor(void *ui, void *edx_unused) {
 
 static int __cdecl detour_ex_gate1(void) {
     int side = ((fn_get_active_side_t)FN_GET_ACTIVE_SIDE)();
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF) return side;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_VS_CPU) return side;
     if (g_pvp_mode == PVP_REPLAY) return 1; /* block manual input during replay */
     if (g_pvp_mode == PVP_LOCAL_HOTSEAT) return 0; /* allow both sides */
     return (side == g_local_side) ? 0 : 1;
@@ -2093,7 +2094,7 @@ static int __cdecl detour_ex_gate1(void) {
 
 static int __cdecl detour_ex_gate2(void) {
     int side = ((fn_get_active_side_t)FN_GET_ACTIVE_SIDE)();
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF) return side;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_VS_CPU) return side;
     if (g_pvp_mode == PVP_LOCAL_HOTSEAT) return 0;
     if (g_injecting_remote_ex) {
         g_injecting_remote_ex = FALSE;
@@ -2107,7 +2108,7 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
     fn_ex_win_update_t orig_upd = (fn_ex_win_update_t)FN_EX_WIN_UPDATE;
     (void)edx_unused;
 
-    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || !ex_win) {
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_VS_CPU || !ex_win) {
         return orig_upd(ex_win, NULL, delta);
     }
 
@@ -2347,8 +2348,8 @@ static DWORD __cdecl detour_battle_update(int dt) {
     DWORD st = *GLOB_BATTLE_STATE;
 
     /* Deterministic 1-frame step across Hotseat, Netplay, and Replay so local
-     * recordings play back frame-accurately in-engine! */
-    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF) {
+     * recordings play back frame-accurately in-engine (leave VS CPU at native dt). */
+    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_pvp_mode != PVP_VS_CPU) {
         dt = 0;
     }
 

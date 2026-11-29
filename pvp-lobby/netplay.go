@@ -124,10 +124,12 @@ type LobbySession struct {
 	pendingReplay     *ReplayFile
 
 	// Local Replay recording
-	autoRecord     bool
-	replaysDir     string
-	activeRec      *ReplayFile
-	lastSavedRep   string
+	autoRecordOnline bool
+	autoRecordLocal  bool
+	activeRecOnline  bool
+	replaysDir       string
+	activeRec        *ReplayFile
+	lastSavedRep     string
 
 	// State hash map by turn seq for desync detection
 	localHashes  map[uint32]string
@@ -152,11 +154,12 @@ func NewLobbySessionWithDiscovery(ipcPort, discoveryPort int, onChange func()) *
 		localTeam:    []int{1, 2, 3, 4, 28},   // Nanaka, Lolotte, Misa, Ria, Synn (cost 15)
 		hotseatP2:    []int{15, 24, 17, 19, 25}, // Feena, Rin, Yui, Temari, Sakuyahime (cost 15)
 		blindPick:    true,
-		localUDPPort: 27850,
-		inputDelay:   2,
-		netStats:     NetStats{DelayFrames: 2},
-		autoRecord:   true,
-		replaysDir:   DefaultReplaysDir(),
+		localUDPPort:     27850,
+		inputDelay:       2,
+		netStats:         NetStats{DelayFrames: 2},
+		autoRecordOnline: true,
+		autoRecordLocal:  false,
+		replaysDir:       DefaultReplaysDir(),
 		localHashes:  make(map[uint32]string),
 		remoteHashes: make(map[uint32]string),
 		onChange:     onChange,
@@ -193,18 +196,22 @@ func (s *LobbySession) SetReplaysDir(dir string) {
 	s.mu.Unlock()
 }
 
-func (s *LobbySession) SetAutoRecord(enabled bool) {
+func (s *LobbySession) SetAutoRecordOnline(enabled bool) {
 	s.mu.Lock()
-	s.autoRecord = enabled
+	s.autoRecordOnline = enabled
 	s.mu.Unlock()
 	s.notify()
 }
 
-func (s *LobbySession) startRecordingLocked(modeLabel, p1Name, p2Name string, seed uint32, rules CustomRules, p1, p2 []int) {
-	if !s.autoRecord {
-		s.activeRec = nil
-		return
-	}
+func (s *LobbySession) SetAutoRecordLocal(enabled bool) {
+	s.mu.Lock()
+	s.autoRecordLocal = enabled
+	s.mu.Unlock()
+	s.notify()
+}
+
+func (s *LobbySession) startRecordingLocked(isOnline bool, modeLabel, p1Name, p2Name string, seed uint32, rules CustomRules, p1, p2 []int) {
+	s.activeRecOnline = isOnline
 	s.activeRec = &ReplayFile{
 		Version:    ReplayFormatVersion,
 		RecordedAt: time.Now().Format(time.RFC3339),
@@ -674,7 +681,7 @@ func (s *LobbySession) HostLaunchMatch() error {
 	s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
 	s.setPendingLocked(PvpModeNetHost, seed, rulesCopy, p1, p2, true, localUDP, remoteUDPAddr, delay)
 	s.pendingReplay = nil
-	s.startRecordingLocked("GekkoNet PvP", s.playerName, s.peerName, seed, rulesCopy, p1, p2)
+	s.startRecordingLocked(true, "GekkoNet PvP", s.playerName, s.peerName, seed, rulesCopy, p1, p2)
 	_ = s.sendPeerLocked(NetMsg{
 		Type:        "START",
 		Seed:        seed,
@@ -734,7 +741,7 @@ func (s *LobbySession) ArmHotseat(injectRosters bool) error {
 	s.inMatch = true
 	s.setPendingLocked(PvpModeLocalHotseat, seed, rulesCopy, p1, p2, injectRosters, 0, "", 0)
 	s.pendingReplay = nil
-	s.startRecordingLocked("Hotseat 2P", s.playerName, "Player 2", seed, rulesCopy, p1, p2)
+	s.startRecordingLocked(false, "Hotseat 2P", s.playerName, "Player 2", seed, rulesCopy, p1, p2)
 	if injectRosters {
 		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — jumping straight into battle!", rulesCopy.SummaryLine())
 	} else {
@@ -745,6 +752,41 @@ func (s *LobbySession) ArmHotseat(injectRosters bool) error {
 
 	if err := s.ipc.ArmMatch(rulesCopy, PvpModeLocalHotseat, seed, p1, p2, injectRosters); err != nil {
 		// Keep pendingActive so Launch Game immediately arms & launches on HELLO!
+		return nil
+	}
+	return nil
+}
+
+// ArmVsCPU boots straight into a VS CPU battle with the current Team Builder
+// teams (localTeam = Player, hotseatP2 = CPU) and synchronized Custom Ruleset,
+// leaving Side 1 under the game's built-in CPU AI!
+func (s *LobbySession) ArmVsCPU(injectRosters bool) error {
+	s.mu.Lock()
+	rulesCopy := s.rules
+	var p1, p2 []int
+	if injectRosters {
+		if _, err := rulesCopy.ValidateTeam(s.localTeam); err != nil {
+			s.mu.Unlock()
+			return fmt.Errorf("P1 team: %w", err)
+		}
+		if _, err := rulesCopy.ValidateTeam(s.hotseatP2); err != nil {
+			s.mu.Unlock()
+			return fmt.Errorf("CPU team: %w", err)
+		}
+		p1 = append([]int(nil), s.localTeam...)
+		p2 = append([]int(nil), s.hotseatP2...)
+	}
+	seed := randomSeed32()
+	s.matchSeed = seed
+	s.inMatch = true
+	s.setPendingLocked(PvpModeVsCPU, seed, rulesCopy, p1, p2, injectRosters, 0, "", 0)
+	s.pendingReplay = nil
+	s.activeRec = nil
+	s.addLogLocked("info", "VS CPU ARMED (%s) — jumping straight into battle!", rulesCopy.SummaryLine())
+	s.mu.Unlock()
+	s.notify()
+
+	if err := s.ipc.ArmMatch(rulesCopy, PvpModeVsCPU, seed, p1, p2, injectRosters); err != nil {
 		return nil
 	}
 	return nil
@@ -855,7 +897,7 @@ func (s *LobbySession) handlePeerMsg(msg NetMsg) {
 		s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
 		s.setPendingLocked(PvpModeNetGuest, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster, true, localUDP, remoteUDPAddr, delay)
 		s.pendingReplay = nil
-		s.startRecordingLocked("GekkoNet PvP", s.peerName, s.playerName, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster)
+		s.startRecordingLocked(true, "GekkoNet PvP", s.peerName, s.playerName, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster)
 		s.addLogLocked("net", "MATCH LAUNCHED via GekkoNet UDP (local :%d <-> %s, delay=%df, seed=0x%08x)", localUDP, remoteUDPAddr, delay, msg.Seed)
 		s.mu.Unlock()
 		s.notify()
@@ -1096,13 +1138,19 @@ func (s *LobbySession) handleGameEvent(ev GameEvent) {
 				s.draws++
 				s.addLogLocked("game", "★ MATCH RESULT: DRAW / TIME UP! (HP %s vs %s)", ev.Args[1], ev.Args[2])
 			}
-			if s.autoRecord && s.activeRec != nil {
+			shouldAutoSave := (s.activeRecOnline && s.autoRecordOnline) || (!s.activeRecOnline && s.autoRecordLocal)
+			if shouldAutoSave && s.activeRec != nil {
 				s.activeRec.Winner = w
 				s.activeRec.P1FinalHP = p1hp
 				s.activeRec.P2FinalHP = p2hp
 				toSave = s.activeRec
 				repDir = s.replaysDir
 				s.activeRec = nil
+			} else if s.activeRec != nil {
+				// Keep final winner/HP in memory so user can still click "Save Current Match" manually
+				s.activeRec.Winner = w
+				s.activeRec.P1FinalHP = p1hp
+				s.activeRec.P2FinalHP = p2hp
 			}
 			s.mu.Unlock()
 			if toSave != nil {

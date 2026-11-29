@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -125,30 +126,105 @@ func LaunchGameInstance(exePath string, ipcPort int, allowMulti bool, pvpOnly bo
 	return cmd.Start()
 }
 
-func main() {
-	ipcPort := flag.Int("ipc-port", 27841, "Localhost IPC port for SBXtream.exe winmm.dll")
-	gameExe := flag.String("game", "", "Path to SBXtream.exe")
-	hostAddr := flag.String("host", "", "Immediately host a lobby on address (e.g. :27850)")
-	joinAddr := flag.String("join", "", "Immediately join a Host lobby (e.g. 127.0.0.1:27850)")
-	playerName := flag.String("name", "Player 1", "Display name in lobby")
-	flag.Parse()
-
-	exePath := *gameExe
+func runQuickVsCPU(cfg LobbyConfig, exeOverride string, portOverride int) error {
+	exePath := cfg.GameExe
+	if exeOverride != "" {
+		exePath = exeOverride
+	}
 	if exePath == "" {
 		exePath = detectDefaultGameExe()
 	}
+	port := cfg.IPCPort
+	if portOverride > 0 {
+		port = portOverride
+	}
 
-	app := NewLobbyApp(*ipcPort, exePath, *playerName)
-	defer app.session.Close()
+	_, hasW, hasG := DetectGameInstall(exePath)
+	if !hasW || !hasG {
+		_ = InstallPvPDLLs(exePath)
+	}
+
+	done := make(chan struct{}, 1)
+	sess := NewLobbySessionWithDiscovery(port, 0, nil)
+	defer sess.Close()
+	sess.mu.Lock()
+	sess.rules = cfg.Rules
+	sess.localTeam = append([]int(nil), cfg.P1Team...)
+	sess.hotseatP2 = append([]int(nil), cfg.P2Team...)
+	sess.mu.Unlock()
+
+	if err := sess.ArmVsCPU(true); err != nil {
+		return err
+	}
+
+	// Give existing SBXtream.exe instance 700ms to accept IPC; otherwise launch it
+	time.Sleep(700 * time.Millisecond)
+	if connected, _, _, _ := sess.ipc.Status(); !connected {
+		if err := LaunchGameInstance(exePath, port, cfg.AllowMultiInst, cfg.ForceJPText); err != nil {
+			return err
+		}
+	}
+
+	// Wait up to 20s for SBXtream.exe to connect and enter battle (or accept LAUNCH)
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if connected, _, btlState, mode := sess.ipc.Status(); connected && (mode == PvpModeVsCPU || btlState != 0) {
+			time.Sleep(300 * time.Millisecond)
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil
+}
+
+func main() {
+	ipcPort := flag.Int("ipc-port", 0, "Localhost IPC port for SBXtream.exe winmm.dll")
+	gameExe := flag.String("game", "", "Path to SBXtream.exe")
+	hostAddr := flag.String("host", "", "Immediately host a lobby on address (e.g. :27850)")
+	joinAddr := flag.String("join", "", "Immediately join a Host lobby (e.g. 127.0.0.1:27850)")
+	playerName := flag.String("name", "", "Display name in lobby")
+	vsCPU := flag.Bool("vs-cpu", false, "Boot SBXtream.exe straight into VS CPU with saved team & custom ruleset")
+	flag.Parse()
+
+	cfg := LoadLobbyConfig(DefaultConfigPath())
+	if *ipcPort >= 1024 && *ipcPort <= 65535 {
+		cfg.IPCPort = *ipcPort
+	}
+	if *gameExe != "" {
+		cfg.GameExe = *gameExe
+	}
+	if cfg.GameExe == "" {
+		cfg.GameExe = detectDefaultGameExe()
+	}
+	if *playerName != "" {
+		cfg.PlayerName = *playerName
+	}
+
+	if *vsCPU {
+		if err := runQuickVsCPU(cfg, *gameExe, *ipcPort); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	app := NewLobbyAppFromConfig(cfg)
+	defer func() {
+		app.saveConfig()
+		app.session.Close()
+	}()
 
 	if *hostAddr != "" {
 		app.hostPortInput = *hostAddr
-		if err := app.session.Host(*hostAddr, *playerName); err != nil {
+		if err := app.session.Host(*hostAddr, app.playerNameIn); err != nil {
 			app.setBanner(true, err.Error())
 		}
 	} else if *joinAddr != "" {
 		app.joinAddrInput = *joinAddr
-		if err := app.session.Join(*joinAddr, *playerName); err != nil {
+		if err := app.session.Join(*joinAddr, app.playerNameIn); err != nil {
 			app.setBanner(true, err.Error())
 		}
 	}
@@ -156,11 +232,11 @@ func main() {
 	mygo.App.SetName("SBXtream PvP Lobby")
 	mygo.App.WhenReady(func() {
 		app.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Twinkle☆Crusaders SBXtream — PC Networked PvP & Custom Rules Lobby",
-			Width:     920,
-			Height:    680,
-			MinWidth:  780,
-			MinHeight: 560,
+			Title:     app.i18n.T("app.title"),
+			Width:     960,
+			Height:    710,
+			MinWidth:  800,
+			MinHeight: 580,
 			Content:   ui.View(app.view),
 		})
 	})

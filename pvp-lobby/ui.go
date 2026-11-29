@@ -17,11 +17,14 @@ const (
 	tabTeams
 	tabReplays
 	tabLog
+	tabTranslate
 )
 
 type LobbyApp struct {
-	win     *mygo.Window
-	session *LobbySession
+	win        *mygo.Window
+	session    *LobbySession
+	i18n       *I18n
+	configPath string
 
 	activeTab int
 	scroll    ui.ScrollState
@@ -55,44 +58,159 @@ type LobbyApp struct {
 	customTimeIn string
 
 	// Team Builder UI state
-	editingP2Team bool // only used in Hotseat mode
-	useInGameTeam bool // in Hotseat mode, skip roster injection
+	editingP2Team bool // used in Hotseat / VS CPU mode
+	useInGameTeam bool // in Hotseat / VS CPU mode, skip roster injection
 	banEditMode   bool
 	rosterFilter  string
 
 	bannerIsErr bool
 	bannerText  string
 
-	autoRecord  bool
-	replaysList []*ReplayFile
+	autoRecordOnline bool
+	autoRecordLocal  bool
+	replaysList      []*ReplayFile
+
+	// Translation Editor state
+	transFilter string
+	transDraft  map[string]*string
 }
 
 func NewLobbyApp(ipcPort int, gameExe, playerName string) *LobbyApp {
-	app := &LobbyApp{
-		gameExeInput:   gameExe,
-		ipcPortInput:   strconv.Itoa(ipcPort),
-		udpPortInput:   "27850",
-		allowMultiInst: true,
-		autoRecord:     true,
-		playerNameIn:   playerName,
-		hostPortInput:  ":27850",
-		joinAddrInput:  "127.0.0.1:27850",
+	cfg := DefaultLobbyConfig()
+	if ipcPort >= 1024 && ipcPort <= 65535 {
+		cfg.IPCPort = ipcPort
 	}
-	app.session = NewLobbySession(ipcPort, func() {
+	if gameExe != "" {
+		cfg.GameExe = gameExe
+	}
+	if playerName != "" {
+		cfg.PlayerName = playerName
+	}
+	return NewLobbyAppFromConfig(cfg)
+}
+
+func NewLobbyAppFromConfig(cfg LobbyConfig) *LobbyApp {
+	if cfg.IPCPort < 1024 || cfg.IPCPort > 65535 {
+		cfg.IPCPort = 27841
+	}
+	if cfg.UDPPort < 1024 || cfg.UDPPort > 65535 {
+		cfg.UDPPort = 27850
+	}
+	app := &LobbyApp{
+		i18n:             NewI18n(DefaultLocalesDir(), cfg.Language),
+		configPath:       DefaultConfigPath(),
+		gameExeInput:     cfg.GameExe,
+		ipcPortInput:     strconv.Itoa(cfg.IPCPort),
+		udpPortInput:     strconv.Itoa(cfg.UDPPort),
+		allowMultiInst:   cfg.AllowMultiInst,
+		forceJPText:      cfg.ForceJPText,
+		autoRecordOnline: cfg.AutoRecordOnline,
+		autoRecordLocal:  cfg.AutoRecordLocal,
+		playerNameIn:     cfg.PlayerName,
+		hostPortInput:    fmt.Sprintf(":%d", cfg.UDPPort),
+		joinAddrInput:    fmt.Sprintf("127.0.0.1:%d", cfg.UDPPort),
+	}
+	app.session = NewLobbySession(cfg.IPCPort, func() {
 		if app.win != nil {
 			app.win.Update(func() {
 				app.syncRuleInputsFromSession()
 			})
 		}
 	})
+	app.session.mu.Lock()
+	app.session.rules = cfg.Rules
+	if len(cfg.P1Team) > 0 {
+		app.session.localTeam = append([]int(nil), cfg.P1Team...)
+	}
+	if len(cfg.P2Team) > 0 {
+		app.session.hotseatP2 = append([]int(nil), cfg.P2Team...)
+	}
+	app.session.localUDPPort = cfg.UDPPort
+	app.session.inputDelay = cfg.InputDelay
+	app.session.netStats.DelayFrames = cfg.InputDelay
+	app.session.autoRecordOnline = cfg.AutoRecordOnline
+	app.session.autoRecordLocal = cfg.AutoRecordLocal
+	app.session.mu.Unlock()
+
 	app.syncRuleInputsFromSession()
+	app.refreshTransDraft()
 	app.replaysList = ListReplayFiles(DefaultReplaysDir())
 	return app
+}
+
+func (a *LobbyApp) saveConfig() {
+	if a.session == nil {
+		return
+	}
+	a.session.mu.Lock()
+	cfg := LobbyConfig{
+		GameExe:          a.gameExeInput,
+		IPCPort:          parseIntOr(a.ipcPortInput, 27841),
+		UDPPort:          a.session.localUDPPort,
+		InputDelay:       a.session.inputDelay,
+		PlayerName:       a.playerNameIn,
+		Language:         a.i18n.Lang(),
+		AllowMultiInst:   a.allowMultiInst,
+		ForceJPText:      a.forceJPText,
+		AutoRecordOnline: a.autoRecordOnline,
+		AutoRecordLocal:  a.autoRecordLocal,
+		Rules:            a.session.rules,
+		P1Team:           append([]int(nil), a.session.localTeam...),
+		P2Team:           append([]int(nil), a.session.hotseatP2...),
+	}
+	a.session.mu.Unlock()
+	_ = SaveLobbyConfig(a.configPath, cfg)
+}
+
+func (a *LobbyApp) refreshTransDraft() {
+	keys := a.i18n.Keys()
+	a.transDraft = make(map[string]*string, len(keys))
+	for _, k := range keys {
+		v := a.i18n.GetCurrent(k)
+		a.transDraft[k] = &v
+	}
+}
+
+func (a *LobbyApp) setLanguage(lang string) {
+	a.i18n.SetLang(lang)
+	a.refreshTransDraft()
+	a.saveConfig()
+}
+
+func (a *LobbyApp) displayCharName(ch CharacterDef) string {
+	key := fmt.Sprintf("char.%d", ch.ID)
+	if v := a.i18n.GetCurrent(key); v != "" {
+		return v
+	}
+	return ch.Name
 }
 
 func (a *LobbyApp) setBanner(isErr bool, msg string) {
 	a.bannerIsErr = isErr
 	a.bannerText = msg
+}
+
+func (a *LobbyApp) launchVsCPU(connected bool) {
+	a.saveConfig()
+	p := parseIntOr(a.ipcPortInput, 27841)
+	a.session.ipc.SetPort(p)
+	_, hasWinmm, hasGekko := DetectGameInstall(a.gameExeInput)
+	if !hasWinmm || !hasGekko {
+		_ = InstallPvPDLLs(a.gameExeInput)
+	}
+	if err := a.session.ArmVsCPU(!a.useInGameTeam); err != nil {
+		a.setBanner(true, err.Error())
+		return
+	}
+	if !connected {
+		if err := LaunchGameInstance(a.gameExeInput, p, a.allowMultiInst, a.forceJPText); err != nil {
+			a.setBanner(true, err.Error())
+			return
+		}
+		a.setBanner(false, a.i18n.T("banner.vscpu_launched"))
+		return
+	}
+	a.setBanner(false, a.i18n.T("banner.vscpu_armed"))
 }
 
 func (a *LobbyApp) syncRuleInputsFromSession() {
@@ -151,7 +269,8 @@ func (a *LobbyApp) applyRuleInputs() {
 		r.TimeVal = ct
 	}
 	a.session.UpdateRules(r)
-	a.setBanner(false, "Custom rules applied: "+r.SummaryLine())
+	a.saveConfig()
+	a.setBanner(false, a.i18n.Tf("banner.rules_applied", r.SummaryLine()))
 }
 
 func (a *LobbyApp) view(c *ui.Context) {
@@ -159,6 +278,7 @@ func (a *LobbyApp) view(c *ui.Context) {
 	theme.Radius = 8
 	c.SetTheme(&theme)
 	t := c.Theme()
+	tr := a.i18n
 
 	connected, pid, btlState, pvpMode := a.session.ipc.Status()
 
@@ -183,17 +303,17 @@ func (a *LobbyApp) view(c *ui.Context) {
 	a.session.mu.Unlock()
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		// Top header + status badges
+		// Top header + status badges + EN / 日本語 / 中文 switcher
 		ui.Column(c).Background(t.Surface).Padding(14).Gap(10).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, "Twinkle☆Crusaders SBXtream — PvP & Custom Rules Lobby").FontSize(17).Bold()
+					ui.Text(c, tr.T("app.title")).FontSize(16).Bold()
 					ui.Text(c, rules.SummaryLine()).FontSize(12).TextColor(t.TextMuted)
 				})
 				if connected {
-					ui.Badge(c, fmt.Sprintf("Game Connected (PID %d)", pid)).Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
+					ui.Badge(c, tr.Tf("header.game_connected", pid)).Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
 				} else {
-					ui.Badge(c, fmt.Sprintf("Waiting for SBXtream.exe (:%d)", a.session.ipc.Port())).Background(ui.Hex("#d97706")).TextColor(ui.Hex("#ffffff"))
+					ui.Badge(c, tr.Tf("header.game_waiting", a.session.ipc.Port())).Background(ui.Hex("#d97706")).TextColor(ui.Hex("#ffffff"))
 				}
 				if role != RoleHotseat && (peerConn || netStats.GekkoActive) {
 					pingVal := netStats.LastPingMs
@@ -206,28 +326,28 @@ func (a *LobbyApp) view(c *ui.Context) {
 					} else if pingVal >= 60 {
 						pingBg = ui.Hex("#d97706")
 					}
-					ui.Badge(c, fmt.Sprintf("Ping %dms • Delay %df", pingVal, inputDelay)).Background(pingBg).TextColor(ui.Hex("#ffffff"))
+					ui.Badge(c, tr.Tf("header.ping_delay", pingVal, inputDelay)).Background(pingBg).TextColor(ui.Hex("#ffffff"))
 				}
 				switch role {
 				case RoleHotseat:
-					ui.Badge(c, "Local Hotseat 2P").Background(t.Accent).TextColor(t.AccentText)
+					ui.Badge(c, tr.T("header.role_hotseat")).Background(t.Accent).TextColor(t.AccentText)
 				case RoleHost:
 					if peerConn {
-						ui.Badge(c, "Host • "+peerName).Background(ui.Hex("#2563eb")).TextColor(ui.Hex("#ffffff"))
+						ui.Badge(c, tr.Tf("header.role_host_conn", peerName)).Background(ui.Hex("#2563eb")).TextColor(ui.Hex("#ffffff"))
 					} else {
-						ui.Badge(c, "Hosting "+listenAddr).Background(ui.Hex("#6366f1")).TextColor(ui.Hex("#ffffff"))
+						ui.Badge(c, tr.Tf("header.role_hosting", listenAddr)).Background(ui.Hex("#6366f1")).TextColor(ui.Hex("#ffffff"))
 					}
 				case RoleGuest:
 					if peerConn {
-						ui.Badge(c, "Guest • "+peerName).Background(ui.Hex("#9333ea")).TextColor(ui.Hex("#ffffff"))
+						ui.Badge(c, tr.Tf("header.role_guest_conn", peerName)).Background(ui.Hex("#9333ea")).TextColor(ui.Hex("#ffffff"))
 					} else {
-						ui.Badge(c, "Guest (Disconnected)").Background(ui.Hex("#dc2626")).TextColor(ui.Hex("#ffffff"))
+						ui.Badge(c, tr.T("header.role_guest_disc")).Background(ui.Hex("#dc2626")).TextColor(ui.Hex("#ffffff"))
 					}
 				}
 			})
 
-			// Tab bar
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			// Tab bar + live language switcher
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				tabBtn := func(id int, label string) {
 					if a.activeTab == id {
 						ui.PrimaryButton(c.Key(fmt.Sprintf("tab_%d", id)), label)
@@ -235,18 +355,35 @@ func (a *LobbyApp) view(c *ui.Context) {
 						a.activeTab = id
 					}
 				}
-				tabBtn(tabLobby, "1. Lobby & Rooms")
-				tabBtn(tabRules, "2. Custom Rules")
-				tabBtn(tabTeams, "3. Team Builder")
+				tabBtn(tabLobby, tr.T("tab.lobby"))
+				tabBtn(tabRules, tr.T("tab.rules"))
+				tabBtn(tabTeams, tr.T("tab.teams"))
 				if a.activeTab == tabReplays {
-					ui.PrimaryButton(c.Key("tab_replays"), fmt.Sprintf("4. Replays (%d)", len(a.replaysList)))
-				} else if ui.Button(c.Key("tab_replays"), fmt.Sprintf("4. Replays (%d)", len(a.replaysList))).Clicked() {
+					ui.PrimaryButton(c.Key("tab_replays"), tr.Tf("tab.replays", len(a.replaysList)))
+				} else if ui.Button(c.Key("tab_replays"), tr.Tf("tab.replays", len(a.replaysList))).Clicked() {
 					a.activeTab = tabReplays
 					a.replaysList = ListReplayFiles(DefaultReplaysDir())
 				}
-				tabBtn(tabLog, fmt.Sprintf("5. Match Log (%d)", len(logs)))
+				tabBtn(tabLog, tr.Tf("tab.log", len(logs)))
+				if a.activeTab == tabTranslate {
+					ui.PrimaryButton(c.Key("tab_trans"), tr.T("tab.translate"))
+				} else if ui.Button(c.Key("tab_trans"), tr.T("tab.translate")).Clicked() {
+					a.activeTab = tabTranslate
+					a.refreshTransDraft()
+				}
 				ui.Spacer(c)
-				ui.Textf(c, "Score P1 %d – %d P2 (Draw %d)", winsP1, winsP2, draws).FontSize(12).TextColor(t.TextMuted)
+
+				// Compact language switcher (EN / 日本語 / 中文)
+				langBtn := func(code, label string) {
+					if tr.Lang() == code {
+						ui.PrimaryButton(c.Key("lang_"+code), label)
+					} else if ui.Button(c.Key("lang_"+code), label).Clicked() {
+						a.setLanguage(code)
+					}
+				}
+				langBtn("en", "EN")
+				langBtn("ja", "日本語")
+				langBtn("zh", "中文")
 			})
 		})
 		ui.Divider(c)
@@ -278,22 +415,24 @@ func (a *LobbyApp) view(c *ui.Context) {
 				a.viewReplaysTab(c, t, connected)
 			case tabLog:
 				a.viewLogTab(c, t, desyncs, logs)
+			case tabTranslate:
+				a.viewTranslateTab(c, t)
 			}
 		})
 
 		// Footer status bar
 		ui.Divider(c)
-		ui.Row(c).Background(t.Surface).Padding(10).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Row(c).Background(t.Surface).Padding(10).AlignItems(ui.Center).Gap(8).Children(func() {
 			if role == RoleHotseat {
-				btnLbl := "Start Local 2P Battle Now"
+				btnLbl := tr.T("footer.start_hotseat")
 				if a.useInGameTeam {
-					btnLbl = "Arm Local 2P Hotseat"
+					btnLbl = tr.T("footer.arm_hotseat")
 				}
 				if ui.PrimaryButton(c.Key("arm_hotseat"), btnLbl).Clicked() {
+					a.saveConfig()
 					if err := a.session.ArmHotseat(!a.useInGameTeam); err != nil {
 						a.setBanner(true, err.Error())
 					} else if !connected {
-						// Automatically launch SBXtream.exe and jump straight into battle!
 						p := parseIntOr(a.ipcPortInput, 27841)
 						a.session.ipc.SetPort(p)
 						if err := LaunchGameInstance(a.gameExeInput, p, a.allowMultiInst, a.forceJPText); err != nil {
@@ -307,12 +446,16 @@ func (a *LobbyApp) view(c *ui.Context) {
 						a.setBanner(false, "Launching straight into Local 2P battle (skipping Character/Stage Select)!")
 					}
 				}
+				if ui.Button(c.Key("quick_vscpu_footer"), tr.T("footer.launch_vscpu")).Clicked() {
+					a.launchVsCPU(connected)
+				}
 			} else {
-				lbl := "Ready & Lock Team"
+				lbl := tr.T("footer.ready_lock")
 				if localReady {
-					lbl = "Unready"
+					lbl = tr.T("footer.unready")
 				}
 				if ui.PrimaryButton(c.Key("toggle_ready"), lbl).Disabled(!peerConn).Clicked() {
+					a.saveConfig()
 					if err := a.session.ToggleReady(); err != nil {
 						a.setBanner(true, err.Error())
 					} else {
@@ -320,12 +463,13 @@ func (a *LobbyApp) view(c *ui.Context) {
 					}
 				}
 			}
-			if ui.Button(c.Key("disarm_pvp"), "Disarm (Normal VS CPU)").Disabled(!connected).Clicked() {
+			if ui.Button(c.Key("disarm_pvp"), tr.T("footer.disarm")).Disabled(!connected).Clicked() {
 				a.session.Disarm()
-				a.setBanner(false, "Returned SBXtream to normal single-player VS CPU mode.")
+				a.setBanner(false, tr.T("banner.disarmed"))
 			}
 			ui.Spacer(c)
-			ui.Textf(c, "BattleState=0x%02x  Mode=%d  Desyncs=%d", btlState, pvpMode, desyncs).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, tr.Tf("header.score", winsP1, winsP2, draws)).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, tr.Tf("footer.status_fmt", btlState, pvpMode, desyncs)).FontSize(11).TextColor(t.TextMuted)
 		})
 	})
 }
@@ -338,11 +482,13 @@ func (a *LobbyApp) viewLobbyTab(
 	netStats NetStats, inputDelay, localUDP, peerUDP int,
 	logs []LogEntry,
 ) {
-	// Card 1: Local SBXtream.exe Bridge & Launcher
+	tr := a.i18n
+
+	// Card 1: Local SBXtream.exe Bridge, Launcher & VS CPU Shortcut
 	edition, hasWinmm, hasGekko := DetectGameInstall(a.gameExeInput)
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Game Bridge (SBXtream v1.19 — JP Original & EN Patched)").FontSize(14).Bold()
+			ui.Text(c, tr.T("lobby.bridge_title")).FontSize(14).Bold()
 			ui.Spacer(c)
 			edBg := ui.Hex("#334155")
 			if edition == "JP 1.19 Original" {
@@ -352,9 +498,9 @@ func (a *LobbyApp) viewLobbyTab(
 			}
 			ui.Badge(c, edition).Background(edBg).TextColor(ui.Hex("#ffffff"))
 			if hasWinmm && hasGekko {
-				ui.Badge(c, "PvP DLLs Ready").Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
+				ui.Badge(c, tr.T("lobby.dlls_ready")).Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
 			} else if edition != "Not found" {
-				if ui.Button(c.Key("install_dlls"), "Install PvP DLLs").Clicked() {
+				if ui.Button(c.Key("install_dlls"), tr.T("lobby.install_dlls")).Clicked() {
 					if err := InstallPvPDLLs(a.gameExeInput); err != nil {
 						a.setBanner(true, "Install PvP DLLs failed: "+err.Error())
 					} else {
@@ -364,21 +510,23 @@ func (a *LobbyApp) viewLobbyTab(
 			}
 		})
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "SBXtream.exe:").FontSize(12)
-			ui.TextInput(c.Key("exe_path"), &a.gameExeInput).Grow(1).Placeholder("Path to SBXtream.exe (JP 1.19 or EN 1.19)")
-			ui.Text(c, "IPC Port:").FontSize(12)
-			inp := ui.TextInput(c.Key("ipc_port"), &a.ipcPortInput).Width(78)
+			ui.Text(c, tr.T("lobby.exe_label")).FontSize(12)
+			ui.TextInput(c.Key("exe_path"), &a.gameExeInput).Grow(1).Placeholder(tr.T("lobby.exe_placeholder"))
+			ui.Text(c, tr.T("lobby.ipc_port")).FontSize(12)
+			inp := ui.TextInput(c.Key("ipc_port"), &a.ipcPortInput).Width(74)
 			if inp.Submitted() {
 				if p := parseIntOr(a.ipcPortInput, 27841); p >= 1024 && p <= 65535 {
 					a.session.ipc.SetPort(p)
+					a.saveConfig()
 					a.setBanner(false, fmt.Sprintf("Switched local game IPC port to 127.0.0.1:%d", p))
 				}
 			}
-			launchLbl := "Launch Game → Battle"
+			launchLbl := tr.T("lobby.launch_battle")
 			if role == RoleHotseat && a.useInGameTeam {
-				launchLbl = "Launch Game"
+				launchLbl = tr.T("lobby.launch_game")
 			}
 			if ui.Button(c.Key("launch_game"), launchLbl).Clicked() {
+				a.saveConfig()
 				p := parseIntOr(a.ipcPortInput, 27841)
 				a.session.ipc.SetPort(p)
 				if !hasWinmm || !hasGekko {
@@ -399,11 +547,29 @@ func (a *LobbyApp) viewLobbyTab(
 				}
 			}
 		})
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if ui.PrimaryButton(c.Key("quick_vscpu_btn"), tr.T("footer.launch_vscpu")).Clicked() {
+				a.launchVsCPU(connected)
+			}
+			if ui.Button(c.Key("create_vscpu_bat"), tr.T("lobby.create_vscpu_shortcut")).Clicked() {
+				a.saveConfig()
+				batPath, err := CreateVsCpuShortcut("")
+				if err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.setBanner(false, tr.Tf("banner.shortcut_created", batPath))
+				}
+			}
+		})
 		ui.Row(c).AlignItems(ui.Center).Gap(14).Children(func() {
-			ui.Checkbox(c.Key("multi_inst"), &a.allowMultiInst, "Allow 2 instances on 1 PC")
-			ui.Checkbox(c.Key("force_jp"), &a.forceJPText, "PvP-Only (skip EN text patch — auto on JP 1.19)")
+			if ui.Checkbox(c.Key("multi_inst"), &a.allowMultiInst, tr.T("lobby.allow_multi")).Changed() {
+				a.saveConfig()
+			}
+			if ui.Checkbox(c.Key("force_jp"), &a.forceJPText, tr.T("lobby.force_jp")).Changed() {
+				a.saveConfig()
+			}
 			if role == RoleHotseat {
-				ui.Checkbox(c.Key("ingame_pick"), &a.useInGameTeam, "Hotseat: pick teams in-game")
+				ui.Checkbox(c.Key("ingame_pick"), &a.useInGameTeam, tr.T("lobby.hotseat_ingame_pick"))
 			}
 		})
 	})
@@ -413,22 +579,23 @@ func (a *LobbyApp) viewLobbyTab(
 	rooms := a.session.DiscoveredRooms()
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Match Mode & Radmin VPN / LAN Room Browser").FontSize(14).Bold()
+			ui.Text(c, tr.T("lobby.mode_title")).FontSize(14).Bold()
 			ui.Spacer(c)
-			ui.Checkbox(c.Key("show_manual_ip"), &a.showManualIP, "Manual IP (Advanced)")
+			ui.Checkbox(c.Key("show_manual_ip"), &a.showManualIP, tr.T("lobby.manual_ip"))
 		})
 
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Your Name:").FontSize(12)
+			ui.Text(c, tr.T("lobby.your_name")).FontSize(12)
 			ui.TextInput(c.Key("player_name"), &a.playerNameIn).Width(170)
-			if ui.PrimaryButton(c.Key("btn_host"), "Host Room (P1 Left)").Clicked() {
+			if ui.PrimaryButton(c.Key("btn_host"), tr.T("lobby.host_room")).Clicked() {
+				a.saveConfig()
 				if err := a.session.Host(a.hostPortInput, a.playerNameIn); err != nil {
 					a.setBanner(true, "Host failed: "+err.Error())
 				} else {
 					a.setBanner(false, "Room is live! Broadcasting automatically to everyone on your Radmin VPN / LAN.")
 				}
 			}
-			if ui.Button(c.Key("mode_hotseat"), "Local Hotseat 2P").Clicked() {
+			if ui.Button(c.Key("mode_hotseat"), tr.T("lobby.local_hotseat")).Clicked() {
 				a.session.DisconnectPeer()
 				a.session.mu.Lock()
 				a.session.role = RoleHotseat
@@ -436,7 +603,7 @@ func (a *LobbyApp) viewLobbyTab(
 				a.setBanner(false, "Switched to Local Hotseat 2P mode.")
 			}
 			if peerConn || role != RoleHotseat {
-				if ui.Button(c.Key("disconnect_peer"), "Leave / Stop Hosting").Clicked() {
+				if ui.Button(c.Key("disconnect_peer"), tr.T("lobby.leave_stop")).Clicked() {
 					a.session.DisconnectPeer()
 				}
 			}
@@ -445,14 +612,14 @@ func (a *LobbyApp) viewLobbyTab(
 		// Auto-discovered Radmin VPN / LAN Rooms list (zero IP typing!)
 		ui.Column(c).Background(t.Background).Radius(8).Padding(10).Gap(6).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Textf(c, "Open Rooms (%d found on Radmin VPN / LAN)", len(rooms)).FontSize(12).Bold()
+				ui.Text(c, tr.Tf("lobby.open_rooms", len(rooms))).FontSize(12).Bold()
 				ui.Spacer(c)
 				if role == RoleHost && !peerConn {
-					ui.Badge(c, "Broadcasting your room...").Background(ui.Hex("#2563eb")).TextColor(ui.Hex("#ffffff"))
+					ui.Badge(c, tr.T("lobby.broadcasting")).Background(ui.Hex("#2563eb")).TextColor(ui.Hex("#ffffff"))
 				}
 			})
 			if len(rooms) == 0 {
-				ui.Text(c, "No open rooms detected yet. Make sure both players are in the same Radmin VPN network (or LAN) and click 'Host Room'.").FontSize(11).TextColor(t.TextMuted).Wrap()
+				ui.Text(c, tr.T("lobby.no_rooms")).FontSize(11).TextColor(t.TextMuted).Wrap()
 			} else {
 				for idx, rm := range rooms {
 					room := rm
@@ -469,8 +636,9 @@ func (a *LobbyApp) viewLobbyTab(
 							ui.Text(c, room.RulesSummary).FontSize(11).TextColor(t.TextMuted)
 						})
 						if room.InMatch {
-							ui.Badge(c, "In Lobby / Match").Background(ui.Hex("#64748b")).TextColor(ui.Hex("#ffffff"))
-						} else if ui.PrimaryButton(c.Key(fmt.Sprintf("join_room_%d_%s", idx, room.RoomID)), "Join Room").Disabled(peerConn).Clicked() {
+							ui.Badge(c, tr.T("lobby.in_match")).Background(ui.Hex("#64748b")).TextColor(ui.Hex("#ffffff"))
+						} else if ui.PrimaryButton(c.Key(fmt.Sprintf("join_room_%d_%s", idx, room.RoomID)), tr.T("lobby.join_room")).Disabled(peerConn).Clicked() {
+							a.saveConfig()
 							if err := a.session.JoinRoom(room, a.playerNameIn); err != nil {
 								a.setBanner(true, "Join failed: "+err.Error())
 							} else {
@@ -485,12 +653,13 @@ func (a *LobbyApp) viewLobbyTab(
 		// Optional manual IP fallback (hidden unless Advanced checkbox is toggled)
 		if a.showManualIP {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, "Host Port:").FontSize(12)
+				ui.Text(c, tr.T("lobby.host_port")).FontSize(12)
 				ui.TextInput(c.Key("host_addr"), &a.hostPortInput).Width(100).Placeholder(":27850")
 				ui.Spacer(c)
-				ui.Text(c, "Direct IP:Port:").FontSize(12)
+				ui.Text(c, tr.T("lobby.direct_ip")).FontSize(12)
 				ui.TextInput(c.Key("join_addr"), &a.joinAddrInput).Width(160).Placeholder("26.x.x.x:27850")
-				if ui.Button(c.Key("btn_join_manual"), "Connect Direct").Clicked() {
+				if ui.Button(c.Key("btn_join_manual"), tr.T("lobby.connect_direct")).Clicked() {
+					a.saveConfig()
 					if err := a.session.Join(a.joinAddrInput, a.playerNameIn); err != nil {
 						a.setBanner(true, "Join failed: "+err.Error())
 					} else {
@@ -503,21 +672,21 @@ func (a *LobbyApp) viewLobbyTab(
 		// Ready status summary
 		if role != RoleHotseat {
 			ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-				lStr := "Not Ready"
+				lStr := tr.T("lobby.not_ready")
 				if localReady {
-					lStr = "READY ✓"
+					lStr = tr.T("lobby.ready_check")
 				}
-				rStr := "Waiting for peer..."
+				rStr := tr.T("lobby.waiting_peer")
 				if peerConn {
 					if remoteReady {
-						rStr = peerName + ": READY ✓"
+						rStr = peerName + ": " + tr.T("lobby.ready_check")
 					} else {
-						rStr = peerName + ": Picking team..."
+						rStr = tr.Tf("lobby.picking_team", peerName)
 					}
 				}
-				ui.Textf(c, "You: %s   |   %s", lStr, rStr).FontSize(12).Bold()
+				ui.Text(c, tr.Tf("lobby.you_peer_fmt", lStr, rStr)).FontSize(12).Bold()
 				if inMatch {
-					ui.Badge(c, "MATCH LAUNCHED — GekkoNet UDP Active").Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
+					ui.Badge(c, tr.T("lobby.match_launched")).Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
 				}
 			})
 		}
@@ -525,41 +694,44 @@ func (a *LobbyApp) viewLobbyTab(
 		// GekkoNet UDP Transport & Live Ping / Delay Telemetry
 		ui.Divider(c)
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "GekkoNet UDP Port:").FontSize(12).Bold()
+			ui.Text(c, tr.T("lobby.udp_port")).FontSize(12).Bold()
 			udpIn := ui.TextInput(c.Key("udp_port"), &a.udpPortInput).Width(74)
-			if udpIn.Submitted() || ui.Button(c.Key("apply_udp"), "Set").Clicked() {
+			if udpIn.Submitted() || ui.Button(c.Key("apply_udp"), tr.T("lobby.set")).Clicked() {
 				if p := parseIntOr(a.udpPortInput, localUDP); p >= 1024 && p <= 65535 {
 					a.session.SetLocalUDPPort(p)
+					a.saveConfig()
 					a.setBanner(false, fmt.Sprintf("Set GekkoNet local UDP port to %d.", p))
 				}
 			}
-			ui.Textf(c, "(Active :%d, Peer :%d)", localUDP, peerUDP).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, tr.Tf("lobby.active_peer_udp", localUDP, peerUDP)).FontSize(11).TextColor(t.TextMuted)
 			ui.Spacer(c)
-			ui.Text(c, "Input Delay:").FontSize(12).Bold()
+			ui.Text(c, tr.T("lobby.input_delay")).FontSize(12).Bold()
 			if ui.Button(c.Key("delay_dec"), "−").Disabled(inputDelay <= 0).Clicked() {
 				a.session.SetInputDelay(inputDelay - 1)
+				a.saveConfig()
 			}
 			ui.Textf(c, "%df", inputDelay).FontSize(13).Bold()
 			if ui.Button(c.Key("delay_inc"), "+").Disabled(inputDelay >= 15).Clicked() {
 				a.session.SetInputDelay(inputDelay + 1)
+				a.saveConfig()
 			}
-			ui.Text(c, "(In-game: F9 / F10)").FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, tr.T("lobby.ingame_delay_hint")).FontSize(11).TextColor(t.TextMuted)
 		})
 
 		ui.Row(c).Background(t.Background).Radius(6).Padding(8).AlignItems(ui.Center).Gap(14).Children(func() {
-			statusTxt := "Idle"
+			statusTxt := tr.T("lobby.net_idle")
 			statusCol := t.TextMuted
 			if netStats.Desynced {
-				statusTxt = "DESYNC!"
+				statusTxt = tr.T("lobby.net_desync")
 				statusCol = ui.Hex("#ef4444")
 			} else if netStats.GekkoActive && netStats.Connected {
-				statusTxt = "GekkoNet UDP Connected"
+				statusTxt = tr.T("lobby.net_connected")
 				statusCol = ui.Hex("#22c55e")
 			} else if netStats.GekkoActive {
-				statusTxt = fmt.Sprintf("GekkoNet Syncing %d/%d", netStats.SyncCur, max(1, netStats.SyncMax))
+				statusTxt = tr.Tf("lobby.net_syncing", netStats.SyncCur, max(1, netStats.SyncMax))
 				statusCol = ui.Hex("#38bdf8")
 			} else if peerConn {
-				statusTxt = "Lobby Peer Connected"
+				statusTxt = tr.T("lobby.net_peer_conn")
 				statusCol = ui.Hex("#60a5fa")
 			}
 			ui.Text(c, statusTxt).FontSize(12).Bold().TextColor(statusCol)
@@ -575,12 +747,12 @@ func (a *LobbyApp) viewLobbyTab(
 			ui.Textf(c, "Net: %.1f/%.1f KB/s", netStats.KBSent, netStats.KBRecv).FontSize(11).TextColor(t.TextMuted)
 		})
 
-		ui.Text(c, "How to play: 1) Pick Custom Rules & Team (Tabs 2–3). 2) Click 'Launch Game → Battle' (Hotseat) or both Ready (Online). GekkoNet UDP handles lockstep sync, checksum verification, and live Ping/Delay HUD!").FontSize(11).TextColor(t.TextMuted).Wrap()
+		ui.Text(c, tr.T("lobby.howto")).FontSize(11).TextColor(t.TextMuted).Wrap()
 	})
 
 	// Card 3: Quick Chat & Recent Events
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
-		ui.Text(c, "Lobby Chat & Live Status").FontSize(14).Bold()
+		ui.Text(c, tr.T("lobby.chat_title")).FontSize(14).Bold()
 		start := 0
 		if len(logs) > 8 {
 			start = len(logs) - 8
@@ -599,8 +771,8 @@ func (a *LobbyApp) viewLobbyTab(
 		}
 		if peerConn {
 			ui.Row(c).Gap(8).Children(func() {
-				inp := ui.TextInput(c.Key("chat_in"), &a.chatInput).Grow(1).Placeholder("Type chat message and press Enter...")
-				if inp.Submitted() || ui.Button(c.Key("chat_send"), "Send").Clicked() {
+				inp := ui.TextInput(c.Key("chat_in"), &a.chatInput).Grow(1).Placeholder(tr.T("lobby.chat_placeholder"))
+				if inp.Submitted() || ui.Button(c.Key("chat_send"), tr.T("lobby.send")).Clicked() {
 					a.session.SendChat(a.chatInput)
 					a.chatInput = ""
 				}
@@ -610,14 +782,15 @@ func (a *LobbyApp) viewLobbyTab(
 }
 
 func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules CustomRules) {
+	tr := a.i18n
 	readOnly := role == RoleGuest
 	if readOnly {
-		ui.Text(c, "Guest view (read-only): Host controls the synchronized Custom Ruleset.").FontSize(12).TextColor(ui.Hex("#f59e0b"))
+		ui.Text(c, tr.T("rules.guest_readonly")).FontSize(12).TextColor(ui.Hex("#f59e0b"))
 	}
 
 	// Presets card
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
-		ui.Text(c, "Quick Ruleset Presets").FontSize(14).Bold()
+		ui.Text(c, tr.T("rules.presets_title")).FontSize(14).Bold()
 		presets := RulePresets()
 		ui.Row(c).Gap(6).Children(func() {
 			for i := 0; i < 3; i++ {
@@ -625,7 +798,8 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 				if ui.Button(c.Key(fmt.Sprintf("preset_%d", i)), p.PresetName).Disabled(readOnly).Clicked() {
 					a.session.UpdateRules(p)
 					a.syncRuleInputsFromSession()
-					a.setBanner(false, "Loaded preset: "+p.PresetName)
+					a.saveConfig()
+					a.setBanner(false, tr.Tf("banner.preset_loaded", p.PresetName))
 				}
 			}
 		})
@@ -635,7 +809,8 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 				if ui.Button(c.Key(fmt.Sprintf("preset_%d", i)), p.PresetName).Disabled(readOnly).Clicked() {
 					a.session.UpdateRules(p)
 					a.syncRuleInputsFromSession()
-					a.setBanner(false, "Loaded preset: "+p.PresetName)
+					a.saveConfig()
+					a.setBanner(false, tr.Tf("banner.preset_loaded", p.PresetName))
 				}
 			}
 		})
@@ -643,9 +818,9 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 
 	// Stage, Balance Profile, Party & Time
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
-		ui.Text(c, "Stage, Balance Profile & Team Limits").FontSize(14).Bold()
+		ui.Text(c, tr.T("rules.stage_section")).FontSize(14).Bold()
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Stage:").FontSize(12)
+			ui.Text(c, tr.T("rules.stage")).FontSize(12)
 			for i, name := range StageNames {
 				short := strings.Split(name, " (")[0]
 				if rules.Stage == i {
@@ -654,27 +829,30 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 					rules.Stage = i
 					rules.PresetName = "Custom"
 					a.session.UpdateRules(rules)
+					a.saveConfig()
 				}
 			}
 		})
 
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Balance Profile:").FontSize(12)
+			ui.Text(c, tr.T("rules.balance_profile")).FontSize(12)
 			if rules.BalanceProfile == "vs" {
 				ui.PrimaryButton(c.Key("prof_vs"), "VS Balanced (_対戦)").Disabled(readOnly)
 			} else if ui.Button(c.Key("prof_vs"), "VS Balanced (_対戦)").Disabled(readOnly).Clicked() {
 				rules.BalanceProfile = "vs"
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 			if rules.BalanceProfile == "sb" {
 				ui.PrimaryButton(c.Key("prof_sb"), "Starlit Brave (_SB)").Disabled(readOnly)
 			} else if ui.Button(c.Key("prof_sb"), "Starlit Brave (_SB)").Disabled(readOnly).Clicked() {
 				rules.BalanceProfile = "sb"
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 
 			ui.Spacer(c)
-			ui.Text(c, "Party Size:").FontSize(12)
+			ui.Text(c, tr.T("rules.party_size")).FontSize(12)
 			for sz := 1; sz <= 5; sz++ {
 				lbl := fmt.Sprintf("%dv%d", sz, sz)
 				if rules.MaxPartySize == sz {
@@ -682,12 +860,13 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 				} else if ui.Button(c.Key(fmt.Sprintf("sz_%d", sz)), lbl).Disabled(readOnly).Clicked() {
 					rules.MaxPartySize = sz
 					a.session.UpdateRules(rules)
+					a.saveConfig()
 				}
 			}
 		})
 
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Time Limit:").FontSize(12)
+			ui.Text(c, tr.T("rules.time_limit")).FontSize(12)
 			for _, tp := range TimePresets {
 				if rules.TimeVal == tp.Value {
 					ui.PrimaryButton(c.Key(fmt.Sprintf("tm_%d", tp.Value)), tp.Label).Disabled(readOnly)
@@ -695,80 +874,85 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 					rules.TimeVal = tp.Value
 					a.customTimeIn = "0"
 					a.session.UpdateRules(rules)
+					a.saveConfig()
 				}
 			}
 		})
 
 		ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 			noUn := rules.NoUnion != 0
-			if ui.Checkbox(c.Key("no_union"), &noUn, "Disable Unison").Disabled(readOnly).Changed() {
+			if ui.Checkbox(c.Key("no_union"), &noUn, tr.T("rules.disable_unison")).Disabled(readOnly).Changed() {
 				if noUn {
 					rules.NoUnion = 1
 				} else {
 					rules.NoUnion = 0
 				}
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 			noEx := rules.GodBorder == 0
-			if ui.Checkbox(c.Key("no_ex"), &noEx, "Disable EX Skills").Disabled(readOnly).Changed() {
+			if ui.Checkbox(c.Key("no_ex"), &noEx, tr.T("rules.disable_ex")).Disabled(readOnly).Changed() {
 				if noEx {
 					rules.GodBorder = 0
 				} else {
 					rules.GodBorder = -1
 				}
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 			mir := rules.AllowMirrors
-			if ui.Checkbox(c.Key("allow_mir"), &mir, "Allow Mirror Matchups").Disabled(readOnly).Changed() {
+			if ui.Checkbox(c.Key("allow_mir"), &mir, tr.T("rules.allow_mirrors")).Disabled(readOnly).Changed() {
 				rules.AllowMirrors = mir
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 			dup := rules.AllowDupes
-			if ui.Checkbox(c.Key("allow_dup"), &dup, "Allow Duplicate Chars").Disabled(readOnly).Changed() {
+			if ui.Checkbox(c.Key("allow_dup"), &dup, tr.T("rules.allow_dupes")).Disabled(readOnly).Changed() {
 				rules.AllowDupes = dup
 				a.session.UpdateRules(rules)
+				a.saveConfig()
 			}
 		})
 	})
 
 	// Fine-grained Numeric Overrides
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
-		ui.Text(c, "Engine Rule Overrides (0 or -1 = Engine Default)").FontSize(14).Bold()
+		ui.Text(c, tr.T("rules.overrides_title")).FontSize(14).Bold()
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Cost Cap:").FontSize(12)
+			ui.Text(c, tr.T("rules.cost_cap")).FontSize(12)
 			ui.TextInput(c.Key("in_cost"), &a.maxCostIn).Width(60).Disabled(readOnly)
-			ui.Text(c, "P1 HP:").FontSize(12)
+			ui.Text(c, tr.T("rules.p1_hp")).FontSize(12)
 			ui.TextInput(c.Key("in_p1hp"), &a.p1HPIn).Width(75).Disabled(readOnly)
-			ui.Text(c, "P2 HP:").FontSize(12)
+			ui.Text(c, tr.T("rules.p2_hp")).FontSize(12)
 			ui.TextInput(c.Key("in_p2hp"), &a.p2HPIn).Width(75).Disabled(readOnly)
-			ui.Text(c, "P1 Start EX:").FontSize(12)
+			ui.Text(c, tr.T("rules.p1_ex")).FontSize(12)
 			ui.TextInput(c.Key("in_p1ep"), &a.p1EPIn).Width(60).Disabled(readOnly)
-			ui.Text(c, "P2 Start EX:").FontSize(12)
+			ui.Text(c, tr.T("rules.p2_ex")).FontSize(12)
 			ui.TextInput(c.Key("in_p2ep"), &a.p2EPIn).Width(60).Disabled(readOnly)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Single %:").FontSize(12)
+			ui.Text(c, tr.T("rules.single_pct")).FontSize(12)
 			ui.TextInput(c.Key("in_atk"), &a.atkPerIn).Width(58).Disabled(readOnly)
-			ui.Text(c, "Unison %:").FontSize(12)
+			ui.Text(c, tr.T("rules.unison_pct")).FontSize(12)
 			ui.TextInput(c.Key("in_uni"), &a.unisonPerIn).Width(58).Disabled(readOnly)
-			ui.Text(c, "Assist %:").FontSize(12)
+			ui.Text(c, tr.T("rules.assist_pct")).FontSize(12)
 			ui.TextInput(c.Key("in_ast"), &a.assistPerIn).Width(58).Disabled(readOnly)
-			ui.Text(c, "Rumble %:").FontSize(12)
+			ui.Text(c, tr.T("rules.rumble_pct")).FontSize(12)
 			ui.TextInput(c.Key("in_rmb"), &a.rumblePerIn).Width(58).Disabled(readOnly)
-			ui.Text(c, "EX %:").FontSize(12)
+			ui.Text(c, tr.T("rules.ex_pct")).FontSize(12)
 			ui.TextInput(c.Key("in_exp"), &a.exPerIn).Width(58).Disabled(readOnly)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Stun Frames:").FontSize(12)
+			ui.Text(c, tr.T("rules.stun_frames")).FontSize(12)
 			ui.TextInput(c.Key("in_stun"), &a.stunFrameIn).Width(60).Disabled(readOnly)
-			ui.Text(c, "Timeline Speed:").FontSize(12)
+			ui.Text(c, tr.T("rules.timeline_speed")).FontSize(12)
 			ui.TextInput(c.Key("in_spd"), &a.moveSpeedIn).Width(60).Disabled(readOnly)
-			ui.Text(c, "Shield Break:").FontSize(12)
+			ui.Text(c, tr.T("rules.shield_break")).FontSize(12)
 			ui.TextInput(c.Key("in_shd"), &a.shieldBrkIn).Width(60).Disabled(readOnly)
-			ui.Text(c, "Custom MaxFrame:").FontSize(12)
+			ui.Text(c, tr.T("rules.custom_maxframe")).FontSize(12)
 			ui.TextInput(c.Key("in_ctm"), &a.customTimeIn).Width(70).Disabled(readOnly)
 			ui.Spacer(c)
-			if ui.PrimaryButton(c.Key("apply_rules"), "Apply & Sync Rules").Disabled(readOnly).Clicked() {
+			if ui.PrimaryButton(c.Key("apply_rules"), tr.T("rules.apply_sync")).Disabled(readOnly).Clicked() {
 				a.applyRuleInputs()
 			}
 		})
@@ -776,13 +960,14 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 }
 
 func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules CustomRules, localTeam, hotseatP2 []int) {
+	tr := a.i18n
 	activeTeam := localTeam
-	teamTitle := "Your Team (P1 Left)"
+	teamTitle := tr.T("teams.your_p1")
 	if role == RoleGuest {
-		teamTitle = "Your Team (P2 Right)"
+		teamTitle = tr.T("teams.your_p2")
 	} else if role == RoleHotseat && a.editingP2Team {
 		activeTeam = hotseatP2
-		teamTitle = "Hotseat P2 Team (Right)"
+		teamTitle = tr.T("teams.hotseat_p2")
 	}
 
 	cost, valErr := rules.ValidateTeam(activeTeam)
@@ -799,18 +984,18 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 			if valErr != nil {
 				badgeBg = ui.Hex("#dc2626")
 			}
-			ui.Badge(c, fmt.Sprintf("%d/%d Slots • Cost %d/%s", len(activeTeam), rules.MaxPartySize, cost, capStr)).
+			ui.Badge(c, tr.Tf("teams.slots_cost", len(activeTeam), rules.MaxPartySize, cost, capStr)).
 				Background(badgeBg).TextColor(ui.Hex("#ffffff"))
 			ui.Spacer(c)
 			if role == RoleHotseat {
-				if ui.Button(c.Key("switch_p1p2"), "Switch P1 / P2 Team").Clicked() {
+				if ui.Button(c.Key("switch_p1p2"), tr.T("teams.switch_p1p2")).Clicked() {
 					a.editingP2Team = !a.editingP2Team
 				}
 			}
 			if role != RoleGuest {
-				ui.Checkbox(c.Key("ban_mode"), &a.banEditMode, "Banlist Edit Mode")
+				ui.Checkbox(c.Key("ban_mode"), &a.banEditMode, tr.T("teams.banlist_mode"))
 			}
-			if ui.Button(c.Key("clear_team"), "Clear Team").Clicked() {
+			if ui.Button(c.Key("clear_team"), tr.T("teams.clear_team")).Clicked() {
 				a.session.mu.Lock()
 				if role == RoleHotseat && a.editingP2Team {
 					a.session.hotseatP2 = nil
@@ -819,6 +1004,7 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 					a.session.localReady = false
 				}
 				a.session.mu.Unlock()
+				a.saveConfig()
 			}
 		})
 
@@ -828,11 +1014,11 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 
 		ui.Row(c).Gap(6).Children(func() {
 			if len(activeTeam) == 0 {
-				ui.Text(c, "(Click characters below to add to your team)").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, tr.T("teams.click_to_add")).FontSize(12).TextColor(t.TextMuted)
 			}
 			for idx, id := range activeTeam {
 				ch, _ := FindCharacterByID(id)
-				lbl := fmt.Sprintf("%s (C%d) ×", ch.Name, ch.Cost)
+				lbl := fmt.Sprintf("%s (C%d) ×", a.displayCharName(ch), ch.Cost)
 				if ui.Button(c.Key(fmt.Sprintf("slot_%d_%d", idx, id)), lbl).Clicked() {
 					a.session.mu.Lock()
 					if role == RoleHotseat && a.editingP2Team {
@@ -842,6 +1028,7 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 						a.session.localReady = false
 					}
 					a.session.mu.Unlock()
+					a.saveConfig()
 				}
 			}
 		})
@@ -850,19 +1037,23 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 	// Roster Picker / Banlist Grid
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			title := "Character Roster (39 Playable)"
+			title := tr.T("teams.roster_title")
 			if a.banEditMode {
-				title = "Banlist Editor (Click character to Ban / Unban)"
+				title = tr.T("teams.banlist_title")
 			}
 			ui.Text(c, title).FontSize(14).Bold()
 			ui.Spacer(c)
-			ui.TextInput(c.Key("roster_filter"), &a.rosterFilter).Width(200).Placeholder("Filter by name or attribute...")
+			ui.TextInput(c.Key("roster_filter"), &a.rosterFilter).Width(200).Placeholder(tr.T("teams.filter_placeholder"))
 		})
 
 		filt := strings.ToLower(strings.TrimSpace(a.rosterFilter))
 		var visible []CharacterDef
 		for _, ch := range AllCharacters {
-			if filt == "" || strings.Contains(strings.ToLower(ch.Name), filt) || strings.Contains(ch.Attr, filt) {
+			disp := a.displayCharName(ch)
+			if filt == "" ||
+				strings.Contains(strings.ToLower(ch.Name), filt) ||
+				strings.Contains(strings.ToLower(disp), filt) ||
+				strings.Contains(ch.Attr, filt) {
 				visible = append(visible, ch)
 			}
 		}
@@ -877,9 +1068,10 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 			ui.Row(c).Gap(6).Children(func() {
 				for _, ch := range rowChars {
 					banned := rules.IsBanned(ch.ID)
-					label := fmt.Sprintf("%s [C%d • %s • HP%d]", ch.Name, ch.Cost, strings.ToUpper(ch.Attr[:1]), ch.HP)
+					dispName := a.displayCharName(ch)
+					label := fmt.Sprintf("%s [C%d • %s • HP%d]", dispName, ch.Cost, strings.ToUpper(ch.Attr[:1]), ch.HP)
 					if banned {
-						label = "🚫 " + ch.Name + " (BANNED)"
+						label = "🚫 " + dispName + " (" + tr.T("teams.banned_tag") + ")"
 					}
 					btn := ui.Button(c.Key(fmt.Sprintf("ch_%d", ch.ID)), label).Grow(1)
 					if !a.banEditMode && banned {
@@ -889,6 +1081,7 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 						if a.banEditMode && role != RoleGuest {
 							rules.ToggleBan(ch.ID)
 							a.session.UpdateRules(rules)
+							a.saveConfig()
 						} else if !banned {
 							a.session.mu.Lock()
 							target := &a.session.localTeam
@@ -900,6 +1093,7 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 								a.session.localReady = false
 							}
 							a.session.mu.Unlock()
+							a.saveConfig()
 						}
 					}
 				}
@@ -909,16 +1103,12 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 }
 
 func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
+	tr := a.i18n
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "Local Match Replays (Auto-Recorded)").FontSize(14).Bold()
+			ui.Text(c, tr.T("replays.title")).FontSize(14).Bold()
 			ui.Spacer(c)
-			prevAuto := a.autoRecord
-			ui.Checkbox(c.Key("auto_rec"), &a.autoRecord, "Auto-record every Hotseat & Online match")
-			if a.autoRecord != prevAuto {
-				a.session.SetAutoRecord(a.autoRecord)
-			}
-			if ui.Button(c.Key("save_rec_now"), "Save Current Match").Clicked() {
+			if ui.Button(c.Key("save_rec_now"), tr.T("replays.save_current")).Clicked() {
 				if p, err := a.session.SaveCurrentReplay(); err != nil {
 					a.setBanner(true, err.Error())
 				} else {
@@ -926,15 +1116,25 @@ func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
 					a.setBanner(false, "Saved replay: "+filepath.Base(p))
 				}
 			}
-			if ui.Button(c.Key("refresh_replays"), "Refresh").Clicked() {
+			if ui.Button(c.Key("refresh_replays"), tr.T("replays.refresh")).Clicked() {
 				a.replaysList = ListReplayFiles(DefaultReplaysDir())
 			}
 		})
-		ui.Textf(c, "Replays folder: %s", DefaultReplaysDir()).FontSize(11).TextColor(t.TextMuted)
+		ui.Row(c).AlignItems(ui.Center).Gap(16).Children(func() {
+			if ui.Checkbox(c.Key("auto_rec_online"), &a.autoRecordOnline, tr.T("replays.auto_online")).Changed() {
+				a.session.SetAutoRecordOnline(a.autoRecordOnline)
+				a.saveConfig()
+			}
+			if ui.Checkbox(c.Key("auto_rec_local"), &a.autoRecordLocal, tr.T("replays.auto_local")).Changed() {
+				a.session.SetAutoRecordLocal(a.autoRecordLocal)
+				a.saveConfig()
+			}
+		})
+		ui.Text(c, tr.Tf("replays.folder", DefaultReplaysDir())).FontSize(11).TextColor(t.TextMuted)
 		ui.Divider(c)
 
 		if len(a.replaysList) == 0 {
-			ui.Text(c, "No replays saved yet. Play any Local Hotseat 2P or GekkoNet PvP match and it will be automatically recorded here!").FontSize(12).TextColor(t.TextMuted).Wrap()
+			ui.Text(c, tr.T("replays.empty")).FontSize(12).TextColor(t.TextMuted).Wrap()
 		} else {
 			for idx, rp := range a.replaysList {
 				rep := rp
@@ -946,10 +1146,10 @@ func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
 							ui.Textf(c, "•  %s", rep.WinnerLabel()).FontSize(12).TextColor(ui.Hex("#22c55e"))
 						})
 						ui.Textf(c, "P1: %s   |   P2: %s", rep.RosterSummary(rep.P1Roster), rep.RosterSummary(rep.P2Roster)).FontSize(11).TextColor(t.TextMuted).Wrap()
-						ui.Textf(c, "%s  •  %s  •  %d turns / %d rumbles / %d EX  •  %s",
-							rep.RecordedAt, rep.Rules.PresetName, len(rep.Turns), len(rep.Rumbles), len(rep.ExEvents), filepath.Base(rep.FilePath)).FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, tr.Tf("replays.meta_fmt",
+							rep.RecordedAt, rep.Rules.PresetName, len(rep.Turns), len(rep.Rumbles), len(rep.ExEvents), filepath.Base(rep.FilePath))).FontSize(11).TextColor(t.TextMuted)
 					})
-					if ui.PrimaryButton(c.Key(fmt.Sprintf("watch_rep_%d", idx)), "Watch Replay").Clicked() {
+					if ui.PrimaryButton(c.Key(fmt.Sprintf("watch_rep_%d", idx)), tr.T("replays.watch")).Clicked() {
 						if err := a.session.PlayReplay(rep); err != nil {
 							a.setBanner(true, "Watch Replay failed: "+err.Error())
 						} else if !connected {
@@ -964,7 +1164,7 @@ func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
 							a.setBanner(false, fmt.Sprintf("Playing back replay: %s vs %s (%d turns)!", rep.P1Name, rep.P2Name, len(rep.Turns)))
 						}
 					}
-					if ui.Button(c.Key(fmt.Sprintf("del_rep_%d", idx)), "Delete").Clicked() {
+					if ui.Button(c.Key(fmt.Sprintf("del_rep_%d", idx)), tr.T("replays.delete")).Clicked() {
 						if rep.FilePath != "" {
 							_ = os.Remove(rep.FilePath)
 							a.replaysList = ListReplayFiles(DefaultReplaysDir())
@@ -978,13 +1178,14 @@ func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
 }
 
 func (a *LobbyApp) viewLogTab(c *ui.Context, t *ui.Theme, desyncs int, logs []LogEntry) {
+	tr := a.i18n
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(6).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Lockstep Packet & Desync Monitor").FontSize(14).Bold().Grow(1)
+			ui.Text(c, tr.T("log.title")).FontSize(14).Bold().Grow(1)
 			if desyncs == 0 {
-				ui.Badge(c, "SYNC HEALTHY (0 desyncs)").Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
+				ui.Badge(c, tr.T("log.sync_healthy")).Background(ui.Hex("#16a34a")).TextColor(ui.Hex("#ffffff"))
 			} else {
-				ui.Badge(c, fmt.Sprintf("⚠ %d DESYNCS DETECTED", desyncs)).Background(ui.Hex("#dc2626")).TextColor(ui.Hex("#ffffff"))
+				ui.Badge(c, tr.Tf("log.desyncs_detected", desyncs)).Background(ui.Hex("#dc2626")).TextColor(ui.Hex("#ffffff"))
 			}
 		})
 		ui.Divider(c)
@@ -1004,6 +1205,90 @@ func (a *LobbyApp) viewLogTab(c *ui.Context, t *ui.Theme, desyncs int, logs []Lo
 				col = t.Text
 			}
 			ui.Textf(c, "[%s] [%s] %s", e.Time, strings.ToUpper(e.Kind), e.Text).FontSize(12).TextColor(col).Wrap()
+		}
+	})
+}
+
+func (a *LobbyApp) viewTranslateTab(c *ui.Context, t *ui.Theme) {
+	tr := a.i18n
+	lang := tr.Lang()
+	filePath := tr.LocaleFilePath(lang)
+
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, tr.T("trans.title")).FontSize(14).Bold()
+			ui.Spacer(c)
+			if ui.PrimaryButton(c.Key("trans_save"), tr.T("trans.save")).Clicked() {
+				for k, ptr := range a.transDraft {
+					if ptr != nil {
+						tr.SetValue(k, *ptr)
+					}
+				}
+				if err := tr.SaveCurrent(); err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.setBanner(false, tr.Tf("banner.trans_saved", filePath))
+				}
+			}
+			if ui.Button(c.Key("trans_reload"), tr.T("trans.reload")).Clicked() {
+				if err := tr.ReloadCurrent(); err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.refreshTransDraft()
+					a.setBanner(false, tr.Tf("banner.trans_reloaded", filePath))
+				}
+			}
+			if ui.Button(c.Key("trans_reset"), tr.T("trans.reset")).Clicked() {
+				if err := tr.ResetCurrentToBuiltin(); err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.refreshTransDraft()
+					a.setBanner(false, tr.Tf("banner.trans_reset", lang))
+				}
+			}
+		})
+
+		ui.Text(c, tr.Tf("trans.subtitle", lang)).FontSize(12).TextColor(t.TextMuted).Wrap()
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, tr.Tf("trans.file_path", filePath)).FontSize(11).TextColor(t.TextMuted).Grow(1)
+			ui.TextInput(c.Key("trans_filter"), &a.transFilter).Width(220).Placeholder(tr.T("trans.filter_placeholder"))
+		})
+		ui.Divider(c)
+
+		ui.Row(c).Gap(10).Children(func() {
+			ui.Text(c, tr.T("trans.col_key")).FontSize(11).Bold().TextColor(t.TextMuted).Width(310)
+			ui.Text(c, tr.Tf("trans.col_val", strings.ToUpper(lang))).FontSize(11).Bold().TextColor(t.TextMuted).Grow(1)
+		})
+
+		filt := strings.ToLower(strings.TrimSpace(a.transFilter))
+		for _, key := range tr.Keys() {
+			ptr, ok := a.transDraft[key]
+			if !ok || ptr == nil {
+				v := tr.GetCurrent(key)
+				ptr = &v
+				a.transDraft[key] = ptr
+			}
+			enRef := tr.GetBuiltinEN(key)
+			if filt != "" &&
+				!strings.Contains(strings.ToLower(key), filt) &&
+				!strings.Contains(strings.ToLower(enRef), filt) &&
+				!strings.Contains(strings.ToLower(*ptr), filt) {
+				continue
+			}
+			k := key
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Column(c).Width(310).Gap(1).Children(func() {
+					ui.Text(c, k).FontSize(11).Bold()
+					if lang != "en" {
+						ui.Text(c, enRef).FontSize(10).TextColor(t.TextMuted).Wrap()
+					}
+				})
+				prev := *ptr
+				ui.TextInput(c.Key("tr_"+lang+"_"+k), ptr).Grow(1)
+				if *ptr != prev {
+					tr.SetValue(k, *ptr)
+				}
+			})
 		}
 	})
 }

@@ -106,13 +106,19 @@ func SaveReplayFile(dir string, rep *ReplayFile) (string, error) {
 	if preset == "" {
 		preset = "Custom"
 	}
-	fname := fmt.Sprintf("%s_%s_vs_%s_%s.sbxrep.json",
+	baseName := fmt.Sprintf("%s_%s_vs_%s_%s",
 		ts,
 		sanitizeFilename(rep.P1Name),
 		sanitizeFilename(rep.P2Name),
 		sanitizeFilename(preset),
 	)
-	fullPath := filepath.Join(dir, fname)
+	fullPath := filepath.Join(dir, baseName+".sbxrep.json")
+	for suffix := 2; ; suffix++ {
+		if _, err := os.Stat(fullPath); os.IsNotExist(err) {
+			break
+		}
+		fullPath = filepath.Join(dir, fmt.Sprintf("%s_%d.sbxrep.json", baseName, suffix))
+	}
 	data, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
 		return "", err
