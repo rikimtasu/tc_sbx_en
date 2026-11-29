@@ -73,6 +73,9 @@ func LoadLobbyConfig(path string) LobbyConfig {
 	if cfg.Language != "en" && cfg.Language != "ja" && cfg.Language != "zh" {
 		cfg.Language = "en"
 	}
+	if cfg.Rules.CpuDifficulty < 0 || cfg.Rules.CpuDifficulty > 3 {
+		cfg.Rules.CpuDifficulty = 1
+	}
 	if len(cfg.P1Team) == 0 {
 		cfg.P1Team = []int{1, 2, 3, 4, 28}
 	}

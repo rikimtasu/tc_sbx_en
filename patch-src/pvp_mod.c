@@ -476,6 +476,7 @@ typedef struct {
     int   shield_break;
     int   ex_off_atk;
     int   ex_def_atk;
+    int   cpu_difficulty; /* 0=Easy, 1=Normal, 2=Hard, 3=Very Hard (PVP_VS_CPU) */
     int   roster_count[2];
     char  roster[2][MAX_ROSTER_SLOTS][MAX_CHARA_NAME];
 } PvpConfig;
@@ -1061,41 +1062,43 @@ static void handle_ipc_line(const char *line) {
     }
 
     if (pvp_streq(cmd, "ARM")) {
-        int vals[23];
+        int vals[24];
         int i;
         pvp_zero(vals, sizeof(vals));
         vals[2] = -1; vals[3] = -1; vals[4] = -1;
         vals[7] = -1; vals[8] = -1; vals[9] = -1; vals[11] = -1;
-        for (i = 0; i < 23 && p; ++i) {
+        vals[23] = 1; /* default Normal CPU difficulty */
+        for (i = 0; i < 24 && p; ++i) {
             p = pvp_next_tok(p, tok, sizeof(tok));
             if (!tok[0]) break;
             vals[i] = (i == 1) ? (int)pvp_parse_uint(tok) : pvp_parse_int(tok);
         }
-        g_cfg.mode         = vals[0];
-        g_cfg.seed         = (DWORD)vals[1];
-        g_cfg.stage        = vals[2];
-        g_cfg.bgm          = vals[3];
-        g_cfg.time_val     = vals[4];
-        g_cfg.p1_hp        = vals[5];
-        g_cfg.p2_hp        = vals[6];
-        g_cfg.p1_ep        = vals[7];
-        g_cfg.p2_ep        = vals[8];
-        g_cfg.damage_area  = vals[9];
-        g_cfg.no_union     = vals[10];
-        g_cfg.god_border   = vals[11];
-        g_cfg.by_ex_gauge  = vals[12];
-        g_cfg.atk_per      = vals[13];
-        g_cfg.unison_per   = vals[14];
-        g_cfg.assist_per   = vals[15];
-        g_cfg.rumble_per   = vals[16];
-        g_cfg.ex_per       = vals[17];
-        g_cfg.stun_frame   = vals[18];
-        g_cfg.move_speed   = vals[19];
-        g_cfg.shield_break = vals[20];
-        g_cfg.ex_off_atk   = vals[21];
-        g_cfg.ex_def_atk   = vals[22];
-        g_armed            = (g_cfg.mode != PVP_OFF);
-        g_net_aborted      = FALSE;
+        g_cfg.mode           = vals[0];
+        g_cfg.seed           = (DWORD)vals[1];
+        g_cfg.stage          = vals[2];
+        g_cfg.bgm            = vals[3];
+        g_cfg.time_val       = vals[4];
+        g_cfg.p1_hp          = vals[5];
+        g_cfg.p2_hp          = vals[6];
+        g_cfg.p1_ep          = vals[7];
+        g_cfg.p2_ep          = vals[8];
+        g_cfg.damage_area    = vals[9];
+        g_cfg.no_union       = vals[10];
+        g_cfg.god_border     = vals[11];
+        g_cfg.by_ex_gauge    = vals[12];
+        g_cfg.atk_per        = vals[13];
+        g_cfg.unison_per     = vals[14];
+        g_cfg.assist_per     = vals[15];
+        g_cfg.rumble_per     = vals[16];
+        g_cfg.ex_per         = vals[17];
+        g_cfg.stun_frame     = vals[18];
+        g_cfg.move_speed     = vals[19];
+        g_cfg.shield_break   = vals[20];
+        g_cfg.ex_off_atk     = vals[21];
+        g_cfg.ex_def_atk     = vals[22];
+        g_cfg.cpu_difficulty = vals[23];
+        g_armed              = (g_cfg.mode != PVP_OFF);
+        g_net_aborted        = FALSE;
 
         {
             char buf[96];
@@ -1322,6 +1325,56 @@ static void apply_custom_rules_to_memory(void) {
     if (g_cfg.ex_off_atk > 0)   *(DWORD *)(setting + 0x3C) = (DWORD)g_cfg.ex_off_atk;
     if (g_cfg.ex_def_atk > 0)   *(DWORD *)(setting + 0x60) = (DWORD)g_cfg.ex_def_atk;
     if (g_cfg.shield_break > 0) *(DWORD *)(setting + 0x90) = (DWORD)g_cfg.shield_break;
+
+    /* VS CPU Difficulty scaling (0=Easy, 1=Normal, 2=Hard, 3=Very Hard) */
+    if (g_cfg.mode == PVP_VS_CPU) {
+        int diff = g_cfg.cpu_difficulty;
+        DWORD rank_val = 1u;
+        DWORD hp_pct = 100u;
+        DWORD dmg_pct = 100u;
+        if (diff <= 0) {
+            rank_val = 0u;
+            hp_pct = 80u;
+            dmg_pct = 70u;
+        } else if (diff == 2) {
+            rank_val = 2u;
+            hp_pct = 135u;
+            dmg_pct = 125u;
+        } else if (diff >= 3) {
+            rank_val = 2u;
+            hp_pct = 175u;
+            dmg_pct = 150u;
+        }
+        *(DWORD *)(stage + 0x04) = rank_val;
+        if (hp_pct != 100u && g_cfg.p2_hp <= 0) {
+            DWORD cur_hp = *(DWORD *)(stage + 0x28);
+            if (cur_hp > 0) {
+                DWORD scaled = (cur_hp * hp_pct) / 100u;
+                *(DWORD *)(stage + 0x28) = scaled > 0 ? scaled : 1u;
+            }
+        }
+        if (g_cfg.p2_ep < 0) {
+            DWORD cur_ep = *(DWORD *)(stage + 0x64);
+            if (diff <= 0) {
+                *(DWORD *)(stage + 0x64) = 0u;
+            } else if (diff == 2) {
+                cur_ep += 100u;
+                if (cur_ep > 300u) cur_ep = 300u;
+                *(DWORD *)(stage + 0x64) = cur_ep;
+            } else if (diff >= 3) {
+                *(DWORD *)(stage + 0x64) = 300u;
+            }
+        }
+        if (dmg_pct != 100u) {
+            static const DWORD k_enemy_per_offs[5] = { 0x6Cu, 0x74u, 0x7Cu, 0x84u, 0x8Cu };
+            int k;
+            for (k = 0; k < 5; ++k) {
+                DWORD base = *(DWORD *)(stage + k_enemy_per_offs[k]);
+                if (base == 0) base = 100u;
+                *(DWORD *)(stage + k_enemy_per_offs[k]) = (base * dmg_pct) / 100u;
+            }
+        }
+    }
 }
 
 static BYTE __cdecl detour_vscpu_battle_setup(const char *stage_name, DWORD mode_type, DWORD a3, DWORD a4) {

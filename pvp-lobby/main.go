@@ -233,10 +233,10 @@ func main() {
 	mygo.App.WhenReady(func() {
 		app.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     app.i18n.T("app.title"),
-			Width:     960,
-			Height:    710,
-			MinWidth:  800,
-			MinHeight: 580,
+			Width:     1220,
+			Height:    860,
+			MinWidth:  980,
+			MinHeight: 680,
 			Content:   ui.View(app.view),
 		})
 	})

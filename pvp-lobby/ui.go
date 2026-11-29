@@ -304,7 +304,7 @@ func (a *LobbyApp) view(c *ui.Context) {
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		// Top header + status badges + EN / 日本語 / 中文 switcher
-		ui.Column(c).Background(t.Surface).Padding(14).Gap(10).Children(func() {
+		ui.Column(c).Background(t.Surface).Padding(10).Gap(8).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
 					ui.Text(c, tr.T("app.title")).FontSize(16).Bold()
@@ -403,10 +403,10 @@ func (a *LobbyApp) view(c *ui.Context) {
 		}
 
 		// Main scrollable tab body
-		ui.Scroll(c).TrackScroll(&a.scroll).Grow(1).Padding(16).Gap(12).Children(func() {
+		ui.Scroll(c).TrackScroll(&a.scroll).Grow(1).Padding(12).Gap(10).Children(func() {
 			switch a.activeTab {
 			case tabLobby:
-				a.viewLobbyTab(c, t, connected, btlState, pvpMode, role, peerConn, peerName, listenAddr, localReady, remoteReady, inMatch, netStats, inputDelay, localUDP, peerUDP, logs)
+				a.viewLobbyTab(c, t, connected, btlState, pvpMode, role, peerConn, peerName, listenAddr, rules, localReady, remoteReady, inMatch, netStats, inputDelay, localUDP, peerUDP, logs)
 			case tabRules:
 				a.viewRulesTab(c, t, role, rules)
 			case tabTeams:
@@ -478,6 +478,7 @@ func (a *LobbyApp) viewLobbyTab(
 	c *ui.Context, t *ui.Theme,
 	connected bool, btlState, pvpMode int,
 	role NetRole, peerConn bool, peerName, listenAddr string,
+	rules CustomRules,
 	localReady, remoteReady, inMatch bool,
 	netStats NetStats, inputDelay, localUDP, peerUDP int,
 	logs []LogEntry,
@@ -486,7 +487,7 @@ func (a *LobbyApp) viewLobbyTab(
 
 	// Card 1: Local SBXtream.exe Bridge, Launcher & VS CPU Shortcut
 	edition, hasWinmm, hasGekko := DetectGameInstall(a.gameExeInput)
-	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(12).Gap(8).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, tr.T("lobby.bridge_title")).FontSize(14).Bold()
 			ui.Spacer(c)
@@ -560,7 +561,20 @@ func (a *LobbyApp) viewLobbyTab(
 					a.setBanner(false, tr.Tf("banner.shortcut_created", batPath))
 				}
 			}
+			ui.Spacer(c)
+			ui.Text(c, tr.T("lobby.cpu_difficulty")).FontSize(12).Bold()
+			for d := 0; d < 4; d++ {
+				lbl := tr.T(fmt.Sprintf("cpu.short_%d", d))
+				if rules.CpuDifficulty == d {
+					ui.PrimaryButton(c.Key(fmt.Sprintf("lobby_cpu_diff_%d", d)), lbl)
+				} else if ui.Button(c.Key(fmt.Sprintf("lobby_cpu_diff_%d", d)), lbl).Clicked() {
+					rules.CpuDifficulty = d
+					a.session.UpdateRules(rules)
+					a.saveConfig()
+				}
+			}
 		})
+		ui.Text(c, tr.T(fmt.Sprintf("cpu.diff_%d", rules.CpuDifficulty))).FontSize(11).TextColor(t.TextMuted)
 		ui.Row(c).AlignItems(ui.Center).Gap(14).Children(func() {
 			if ui.Checkbox(c.Key("multi_inst"), &a.allowMultiInst, tr.T("lobby.allow_multi")).Changed() {
 				a.saveConfig()
@@ -789,31 +803,27 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 	}
 
 	// Presets card
-	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(12).Gap(8).Children(func() {
 		ui.Text(c, tr.T("rules.presets_title")).FontSize(14).Bold()
 		presets := RulePresets()
-		ui.Row(c).Gap(6).Children(func() {
-			for i := 0; i < 3; i++ {
-				p := presets[i]
-				if ui.Button(c.Key(fmt.Sprintf("preset_%d", i)), p.PresetName).Disabled(readOnly).Clicked() {
-					a.session.UpdateRules(p)
-					a.syncRuleInputsFromSession()
-					a.saveConfig()
-					a.setBanner(false, tr.Tf("banner.preset_loaded", p.PresetName))
-				}
+		for rowStart := 0; rowStart < len(presets); rowStart += 4 {
+			rowEnd := rowStart + 4
+			if rowEnd > len(presets) {
+				rowEnd = len(presets)
 			}
-		})
-		ui.Row(c).Gap(6).Children(func() {
-			for i := 3; i < len(presets); i++ {
-				p := presets[i]
-				if ui.Button(c.Key(fmt.Sprintf("preset_%d", i)), p.PresetName).Disabled(readOnly).Clicked() {
-					a.session.UpdateRules(p)
-					a.syncRuleInputsFromSession()
-					a.saveConfig()
-					a.setBanner(false, tr.Tf("banner.preset_loaded", p.PresetName))
+			ui.Row(c).Gap(6).Children(func() {
+				for i := rowStart; i < rowEnd; i++ {
+					p := presets[i]
+					if ui.Button(c.Key(fmt.Sprintf("preset_%d", i)), p.PresetName).Disabled(readOnly).Clicked() {
+						p.CpuDifficulty = rules.CpuDifficulty
+						a.session.UpdateRules(p)
+						a.syncRuleInputsFromSession()
+						a.saveConfig()
+						a.setBanner(false, tr.Tf("banner.preset_loaded", p.PresetName))
+					}
 				}
-			}
-		})
+			})
+		}
 	})
 
 	// Stage, Balance Profile, Party & Time
@@ -873,6 +883,18 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 				} else if ui.Button(c.Key(fmt.Sprintf("tm_%d", tp.Value)), tp.Label).Disabled(readOnly).Clicked() {
 					rules.TimeVal = tp.Value
 					a.customTimeIn = "0"
+					a.session.UpdateRules(rules)
+					a.saveConfig()
+				}
+			}
+			ui.Spacer(c)
+			ui.Text(c, tr.T("lobby.cpu_difficulty")).FontSize(12)
+			for d := 0; d < 4; d++ {
+				lbl := tr.T(fmt.Sprintf("cpu.short_%d", d))
+				if rules.CpuDifficulty == d {
+					ui.PrimaryButton(c.Key(fmt.Sprintf("rules_cpu_diff_%d", d)), lbl).Disabled(readOnly)
+				} else if ui.Button(c.Key(fmt.Sprintf("rules_cpu_diff_%d", d)), lbl).Disabled(readOnly).Clicked() {
+					rules.CpuDifficulty = d
 					a.session.UpdateRules(rules)
 					a.saveConfig()
 				}
@@ -1058,9 +1080,9 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 			}
 		}
 
-		// Render in rows of 3
-		for i := 0; i < len(visible); i += 3 {
-			end := i + 3
+		// Render in rows of 4 for wide window layout
+		for i := 0; i < len(visible); i += 4 {
+			end := i + 4
 			if end > len(visible) {
 				end = len(visible)
 			}

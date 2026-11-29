@@ -558,6 +558,7 @@ func TestVsCpuShortcutAndConfigPersistence(t *testing.T) {
 	defer sess.Close()
 
 	turbo := RulePresets()[1]
+	turbo.CpuDifficulty = 3 // Very Hard
 	sess.UpdateRules(turbo)
 
 	if err := sess.ArmVsCPU(true); err != nil {
@@ -570,13 +571,32 @@ func TestVsCpuShortcutAndConfigPersistence(t *testing.T) {
 	if !strings.HasPrefix(arm, "ARM 5 ") || lnch != "LAUNCH" {
 		t.Fatalf("expected ARM 5 + LAUNCH for VS CPU shortcut, got %q / %q", arm, lnch)
 	}
+	if !strings.HasSuffix(arm, " 3") {
+		t.Fatalf("expected ARM 5 to carry CpuDifficulty=3 as final token, got %q", arm)
+	}
 
-	// Config persistence round-trip + default auto-record flags
+	// Verify 0-Cost / Free Pick preset exists and allows unlimited-cost teams
+	var zeroPreset *CustomRules
+	for _, pr := range RulePresets() {
+		if pr.MaxCost == 0 && pr.BalanceProfile == "vs" {
+			cp := pr
+			zeroPreset = &cp
+			break
+		}
+	}
+	if zeroPreset == nil {
+		t.Fatalf("expected a VS Balanced 0-Cost preset in RulePresets()")
+	}
+	if _, err := zeroPreset.ValidateTeam([]int{36, 56, 57, 29, 15}); err != nil {
+		t.Fatalf("expected 0-Cost preset to allow high-cost 5-char team, got error: %v", err)
+	}
+
+	// Config persistence round-trip + default auto-record flags + CpuDifficulty
 	tmp := t.TempDir()
 	cfgPath := tmp + `\pvp_config.json`
 	cfg := DefaultLobbyConfig()
-	if !cfg.AutoRecordOnline || cfg.AutoRecordLocal {
-		t.Fatalf("expected default AutoRecordOnline=true, AutoRecordLocal=false; got %v / %v", cfg.AutoRecordOnline, cfg.AutoRecordLocal)
+	if !cfg.AutoRecordOnline || cfg.AutoRecordLocal || cfg.Rules.CpuDifficulty != 1 {
+		t.Fatalf("expected default AutoRecordOnline=true, AutoRecordLocal=false, CpuDifficulty=1; got %v / %v / %d", cfg.AutoRecordOnline, cfg.AutoRecordLocal, cfg.Rules.CpuDifficulty)
 	}
 	cfg.Language = "ja"
 	cfg.Rules = turbo
@@ -586,7 +606,7 @@ func TestVsCpuShortcutAndConfigPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded := LoadLobbyConfig(cfgPath)
-	if loaded.Language != "ja" || loaded.Rules.PresetName != turbo.PresetName || len(loaded.P1Team) != 3 || loaded.AutoRecordLocal {
+	if loaded.Language != "ja" || loaded.Rules.PresetName != turbo.PresetName || loaded.Rules.CpuDifficulty != 3 || len(loaded.P1Team) != 3 || loaded.AutoRecordLocal {
 		t.Fatalf("config round-trip mismatch: %+v", loaded)
 	}
 

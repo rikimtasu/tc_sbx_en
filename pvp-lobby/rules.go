@@ -52,6 +52,16 @@ type CustomRules struct {
 	ShieldBreak int `json:"shield_break"`
 	ExOffAtk    int `json:"ex_off_atk"`
 	ExDefAtk    int `json:"ex_def_atk"`
+
+	// VS CPU Difficulty (0=Easy, 1=Normal, 2=Hard, 3=Very Hard)
+	CpuDifficulty int `json:"cpu_difficulty"`
+}
+
+var CpuDifficultyNames = []string{
+	"Easy",
+	"Normal",
+	"Hard",
+	"Very Hard",
 }
 
 func DefaultStandardRules() CustomRules {
@@ -69,6 +79,7 @@ func DefaultStandardRules() CustomRules {
 		P2EP:           -1,
 		DamageArea:     -1,
 		GodBorder:      -1,
+		CpuDifficulty:  1, // Normal
 	}
 }
 
@@ -116,7 +127,11 @@ func RulePresets() []CustomRules {
 	boss.P2EP = 300
 	boss.ByExGauge = 3
 
-	return []CustomRules{std, turbo, pure, glass, duel3, boss}
+	zeroCost := DefaultStandardRules()
+	zeroCost.PresetName = "0 Cost / Free Pick (No Cost Limit)"
+	zeroCost.MaxCost = 0 // unlimited cost cap
+
+	return []CustomRules{std, turbo, pure, glass, duel3, boss, zeroCost}
 }
 
 func (r CustomRules) IsBanned(charID int) bool {
@@ -174,13 +189,18 @@ func (r CustomRules) ValidateTeam(charIDs []int) (totalCost int, err error) {
 
 // FormatArmCommand builds the exact ARM IPC line expected by patch-src/pvp_mod.c.
 func (r CustomRules) FormatArmCommand(mode int, seed uint32) string {
+	diff := r.CpuDifficulty
+	if diff < 0 || diff > 3 {
+		diff = 1
+	}
 	return fmt.Sprintf(
-		"ARM %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+		"ARM %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
 		mode, seed, r.Stage, r.BGM, r.TimeVal,
 		r.P1HP, r.P2HP, r.P1EP, r.P2EP,
 		r.DamageArea, r.NoUnion, r.GodBorder, r.ByExGauge,
 		r.AtkPer, r.UnisonPer, r.AssistPer, r.RumblePer, r.ExPer,
 		r.StunFrame, r.MoveSpeed, r.ShieldBreak, r.ExOffAtk, r.ExDefAtk,
+		diff,
 	)
 }
 
