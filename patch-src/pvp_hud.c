@@ -89,6 +89,10 @@ static void hud_get_glyph(char c, BYTE rows[7]) {
     static const BYTE g_pipe[7]  = { 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 };
     static const BYTE g_lpar[7]  = { 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 };
     static const BYTE g_rpar[7]  = { 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 };
+    static const BYTE g_lbrk[7]  = { 0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E };
+    static const BYTE g_rbrk[7]  = { 0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E };
+    static const BYTE g_undr[7]  = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F };
+    static const BYTE g_gt[7]    = { 0x10, 0x08, 0x04, 0x02, 0x04, 0x08, 0x10 };
 
     const BYTE *src = g_space;
     int i;
@@ -104,6 +108,10 @@ static void hud_get_glyph(char c, BYTE rows[7]) {
     else if (c == '|') src = g_pipe;
     else if (c == '(') src = g_lpar;
     else if (c == ')') src = g_rpar;
+    else if (c == '[') src = g_lbrk;
+    else if (c == ']') src = g_rbrk;
+    else if (c == '_') src = g_undr;
+    else if (c == '>') src = g_gt;
 
     for (i = 0; i < 7; ++i) rows[i] = src[i];
 }
@@ -164,7 +172,7 @@ static int hud_append_tenths(char *dst, int pos, int cap, int x10) {
     return pos;
 }
 
-void pvp_hud_render_d3d9(void *d3d9_device, const PvpHudState *st) {
+void pvp_hud_render_d3d9(void *d3d9_device, PvpHudState *st) {
     IDirect3DDevice9 *dev = (IDirect3DDevice9 *)d3d9_device;
     D3DVIEWPORT9 vp;
     char text[96];
@@ -187,93 +195,219 @@ void pvp_hud_render_d3d9(void *d3d9_device, const PvpHudState *st) {
     IDirect3DPixelShader9 *old_ps = NULL;
     IDirect3DVertexShader9 *old_vs = NULL;
 
-    if (!dev || !st || !st->visible) return;
+    BOOL has_toast = (st && st->bgm_toast_frames > 0 && st->bgm_toast[0] != 0);
+    BOOL has_post  = (st && st->post_menu_visible);
+    if (!dev || !st || (!st->visible && !has_toast && !has_post)) return;
     if (FAILED(IDirect3DDevice9_GetViewport(dev, &vp))) return;
     if (vp.Width < 320 || vp.Height < 240) return;
 
-    if (st->is_replay) {
-        pos = hud_append_str(text, pos, sizeof(text), "REPLAY | TURN ");
-        pos = hud_append_uint(text, pos, sizeof(text), st->replay_turn);
-        pos = hud_append_str(text, pos, sizeof(text), "/");
-        pos = hud_append_uint(text, pos, sizeof(text), st->replay_total);
-        dot_col = 0xFFA855F7u;
-        border_col = 0xCC9333EAu;
-    } else if (!st->is_netplay) {
-        pos = hud_append_str(text, pos, sizeof(text), "HOTSEAT 2P | DLY ");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
-        pos = hud_append_str(text, pos, sizeof(text), "F");
-        dot_col = 0xFF60A5FAu;
-        border_col = 0xCC3B82F6u;
-    } else if (st->desynced) {
-        pos = hud_append_str(text, pos, sizeof(text), "GEKKONET DESYNC DETECTED!");
-        dot_col = 0xFFF87171u;
-        border_col = 0xEEEF4444u;
-    } else if (st->disconnected) {
-        pos = hud_append_str(text, pos, sizeof(text), "GEKKONET PEER DISCONNECTED");
-        dot_col = 0xFFF87171u;
-        border_col = 0xEEEF4444u;
-    } else if (!st->connected) {
-        pos = hud_append_str(text, pos, sizeof(text), "GEKKONET SYNCING ");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->sync_cur > 0 ? st->sync_cur : 0));
-        pos = hud_append_str(text, pos, sizeof(text), "/");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->sync_max > 0 ? st->sync_max : 5));
-        pos = hud_append_str(text, pos, sizeof(text), " | DLY ");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
-        pos = hud_append_str(text, pos, sizeof(text), "F");
-        dot_col = 0xFF38BDF8u;
-        border_col = 0xCC0EA5E9u;
-    } else {
-        int ping = st->last_ping_ms;
-        pos = hud_append_str(text, pos, sizeof(text), "PING ");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(ping > 0 ? ping : 0));
-        pos = hud_append_str(text, pos, sizeof(text), "MS");
-        if (st->avg_ping_x10 > 0) {
-            pos = hud_append_str(text, pos, sizeof(text), "(");
-            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)((st->avg_ping_x10 + 5) / 10));
-            pos = hud_append_str(text, pos, sizeof(text), ")");
-        }
-        pos = hud_append_str(text, pos, sizeof(text), " | JIT ");
-        pos = hud_append_tenths(text, pos, sizeof(text), st->jitter_x10);
-        pos = hud_append_str(text, pos, sizeof(text), " | DLY ");
-        pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
-        pos = hud_append_str(text, pos, sizeof(text), "F");
-        if (st->stalls > 0) {
-            pos = hud_append_str(text, pos, sizeof(text), " | ST ");
-            pos = hud_append_uint(text, pos, sizeof(text), st->stalls);
-        }
-        if (ping < 60) {
-            dot_col = 0xFF4ADE80u;
-            border_col = 0xCC22C55Eu;
-        } else if (ping < 120) {
-            dot_col = 0xFFFACC15u;
-            border_col = 0xCCEAB308u;
-        } else {
+    st->post_vp_w = (int)vp.Width;
+    st->post_vp_h = (int)vp.Height;
+
+    scale = (vp.Width >= 800) ? 2.0f : 1.5f;
+    pill_h = 7.0f * scale + 10.0f;
+    py = 4.0f;
+    g_hud_vcount = 0;
+
+    if (st->visible) {
+        if (st->is_replay) {
+            pos = hud_append_str(text, pos, sizeof(text), "REPLAY | TURN ");
+            pos = hud_append_uint(text, pos, sizeof(text), st->replay_turn);
+            pos = hud_append_str(text, pos, sizeof(text), "/");
+            pos = hud_append_uint(text, pos, sizeof(text), st->replay_total);
+            dot_col = 0xFFA855F7u;
+            border_col = 0xCC9333EAu;
+        } else if (!st->is_netplay) {
+            pos = hud_append_str(text, pos, sizeof(text), "HOTSEAT 2P | DLY ");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
+            pos = hud_append_str(text, pos, sizeof(text), "F");
+            dot_col = 0xFF60A5FAu;
+            border_col = 0xCC3B82F6u;
+        } else if (st->desynced) {
+            pos = hud_append_str(text, pos, sizeof(text), "GEKKONET DESYNC DETECTED!");
             dot_col = 0xFFF87171u;
-            border_col = 0xCCEF4444u;
+            border_col = 0xEEEF4444u;
+        } else if (st->disconnected) {
+            pos = hud_append_str(text, pos, sizeof(text), "GEKKONET PEER DISCONNECTED");
+            dot_col = 0xFFF87171u;
+            border_col = 0xEEEF4444u;
+        } else if (!st->connected) {
+            pos = hud_append_str(text, pos, sizeof(text), "GEKKONET SYNCING ");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->sync_cur > 0 ? st->sync_cur : 0));
+            pos = hud_append_str(text, pos, sizeof(text), "/");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->sync_max > 0 ? st->sync_max : 5));
+            pos = hud_append_str(text, pos, sizeof(text), " | DLY ");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
+            pos = hud_append_str(text, pos, sizeof(text), "F");
+            dot_col = 0xFF38BDF8u;
+            border_col = 0xCC0EA5E9u;
+        } else {
+            int ping = st->last_ping_ms;
+            pos = hud_append_str(text, pos, sizeof(text), "PING ");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(ping > 0 ? ping : 0));
+            pos = hud_append_str(text, pos, sizeof(text), "MS");
+            if (st->avg_ping_x10 > 0) {
+                pos = hud_append_str(text, pos, sizeof(text), "(");
+                pos = hud_append_uint(text, pos, sizeof(text), (DWORD)((st->avg_ping_x10 + 5) / 10));
+                pos = hud_append_str(text, pos, sizeof(text), ")");
+            }
+            pos = hud_append_str(text, pos, sizeof(text), " | JIT ");
+            pos = hud_append_tenths(text, pos, sizeof(text), st->jitter_x10);
+            pos = hud_append_str(text, pos, sizeof(text), " | DLY ");
+            pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
+            pos = hud_append_str(text, pos, sizeof(text), "F");
+            if (st->stalls > 0) {
+                pos = hud_append_str(text, pos, sizeof(text), " | ST ");
+                pos = hud_append_uint(text, pos, sizeof(text), st->stalls);
+            }
+            if (ping < 60) {
+                dot_col = 0xFF4ADE80u;
+                border_col = 0xCC22C55Eu;
+            } else if (ping < 120) {
+                dot_col = 0xFFFACC15u;
+                border_col = 0xCCEAB308u;
+            } else {
+                dot_col = 0xFFF87171u;
+                border_col = 0xCCEF4444u;
+            }
         }
+
+        while (text[len]) ++len;
+        text_w = (float)len * 6.0f * scale;
+        pill_w = text_w + 26.0f;
+        px = ((float)vp.Width - pill_w) * 0.5f;
+
+        /* Translucent dark glass background */
+        hud_push_quad(px, py, pill_w, pill_h, 0xD80F172Au);
+        /* Crisp 1px top/bottom/left/right border */
+        hud_push_quad(px, py, pill_w, 1.0f, border_col);
+        hud_push_quad(px, py + pill_h - 1.0f, pill_w, 1.0f, border_col);
+        hud_push_quad(px, py, 1.0f, pill_h, border_col);
+        hud_push_quad(px + pill_w - 1.0f, py, 1.0f, pill_h, border_col);
+        /* Live status dot */
+        hud_push_quad(px + 7.0f, py + (pill_h - 6.0f) * 0.5f, 6.0f, 6.0f, dot_col);
+        /* Drop shadow + bright foreground text */
+        hud_draw_text(px + 19.0f, py + 6.0f, scale, 0xEE000000u, text);
+        hud_draw_text(px + 18.0f, py + 5.0f, scale, 0xFFF8FAFCu, text);
+        py += pill_h + 4.0f;
     }
 
-    while (text[len]) ++len;
-    scale = (vp.Width >= 800) ? 2.0f : 1.5f;
-    text_w = (float)len * 6.0f * scale;
-    pill_w = text_w + 26.0f;
-    pill_h = 7.0f * scale + 10.0f;
-    px = ((float)vp.Width - pill_w) * 0.5f;
-    py = 4.0f;
+    if (has_toast) {
+        int tlen = 0;
+        float tw, tp_w, tp_x;
+        while (st->bgm_toast[tlen]) ++tlen;
+        tw = (float)tlen * 6.0f * scale;
+        tp_w = tw + 26.0f;
+        tp_x = ((float)vp.Width - tp_w) * 0.5f;
+        hud_push_quad(tp_x, py, tp_w, pill_h, 0xD80F172Au);
+        hud_push_quad(tp_x, py, tp_w, 1.0f, 0xCC38BDF8u);
+        hud_push_quad(tp_x, py + pill_h - 1.0f, tp_w, 1.0f, 0xCC38BDF8u);
+        hud_push_quad(tp_x, py, 1.0f, pill_h, 0xCC38BDF8u);
+        hud_push_quad(tp_x + tp_w - 1.0f, py, 1.0f, pill_h, 0xCC38BDF8u);
+        hud_push_quad(tp_x + 7.0f, py + (pill_h - 6.0f) * 0.5f, 6.0f, 6.0f, 0xFF38BDF8u);
+        hud_draw_text(tp_x + 19.0f, py + 6.0f, scale, 0xEE000000u, st->bgm_toast);
+        hud_draw_text(tp_x + 18.0f, py + 5.0f, scale, 0xFFF8FAFCu, st->bgm_toast);
+    }
 
-    g_hud_vcount = 0;
-    /* Translucent dark glass background */
-    hud_push_quad(px, py, pill_w, pill_h, 0xD80F172Au);
-    /* Crisp 1px top/bottom/left/right border */
-    hud_push_quad(px, py, pill_w, 1.0f, border_col);
-    hud_push_quad(px, py + pill_h - 1.0f, pill_w, 1.0f, border_col);
-    hud_push_quad(px, py, 1.0f, pill_h, border_col);
-    hud_push_quad(px + pill_w - 1.0f, py, 1.0f, pill_h, border_col);
-    /* Live status dot */
-    hud_push_quad(px + 7.0f, py + (pill_h - 6.0f) * 0.5f, 6.0f, 6.0f, dot_col);
-    /* Drop shadow + bright foreground text */
-    hud_draw_text(px + 19.0f, py + 6.0f, scale, 0xEE000000u, text);
-    hud_draw_text(px + 18.0f, py + 5.0f, scale, 0xFFF8FAFCu, text);
+    if (has_post) {
+        int vw = (int)vp.Width;
+        int vh = (int)vp.Height;
+        int card_w = (vw >= 960) ? 460 : 390;
+        int card_h = 248;
+        int cx = (vw - card_w) / 2;
+        int cy = (vh - card_h) / 2;
+        int btn_w = card_w - 48;
+        int btn_h = 38;
+        int btn_x = cx + 24;
+        int i;
+        const char *title = "MATCH COMPLETE";
+        DWORD accent = 0xFF38BDF8u;
+        const char *labels[3];
+        const char *hint = "UP/DOWN + ENTER  |  CLICK  |  1/2/3  |  ESC: EXIT";
+
+        if (st->post_menu_mode == 4) {
+            title = "REPLAY FINISHED";
+            accent = 0xFFA855F7u;
+        } else if (st->post_menu_winner == 0) {
+            title = (st->post_menu_mode == 5) ? "VICTORY - YOU WIN!" : "MATCH END - P1 WINS!";
+            accent = 0xFF4ADE80u;
+        } else if (st->post_menu_winner == 1) {
+            title = (st->post_menu_mode == 5) ? "DEFEAT - CPU WINS!" : "MATCH END - P2 WINS!";
+            accent = 0xFFF87171u;
+        } else if (st->post_menu_winner == 2) {
+            title = "MATCH END - DRAW!";
+            accent = 0xFFFACC15u;
+        }
+
+        if (st->post_menu_mode == 4) {
+            labels[0] = "1. REPLAY AGAIN";
+        } else if (st->post_menu_mode == 2 || st->post_menu_mode == 3) {
+            labels[0] = st->post_rematch_waiting ? "1. WAITING FOR OPPONENT..." : "1. QUICK REMATCH (ONLINE)";
+        } else {
+            labels[0] = "1. QUICK REMATCH";
+        }
+        labels[1] = "2. RETURN TO TITLE SCREEN";
+        labels[2] = "3. EXIT GAME";
+
+        /* Dimmed full-screen backdrop */
+        hud_push_quad(0.0f, 0.0f, (float)vw, (float)vh, 0xB8020617u);
+        /* Modal card glass + border + top accent bar */
+        hud_push_quad((float)cx, (float)cy, (float)card_w, (float)card_h, 0xF00F172Au);
+        hud_push_quad((float)cx, (float)cy, (float)card_w, 3.0f, accent);
+        hud_push_quad((float)cx, (float)(cy + card_h - 2), (float)card_w, 2.0f, accent);
+        hud_push_quad((float)cx, (float)cy, 2.0f, (float)card_h, accent);
+        hud_push_quad((float)(cx + card_w - 2), (float)cy, 2.0f, (float)card_h, accent);
+
+        /* Centered header title */
+        {
+            int tlen = 0;
+            float tscale = 2.0f;
+            float tx;
+            while (title[tlen]) ++tlen;
+            tx = (float)cx + ((float)card_w - (float)tlen * 6.0f * tscale) * 0.5f;
+            hud_draw_text(tx + 1.0f, (float)(cy + 20) + 1.0f, tscale, 0xEE000000u, title);
+            hud_draw_text(tx, (float)(cy + 20), tscale, accent, title);
+        }
+
+        /* 3 selectable buttons */
+        for (i = 0; i < 3; ++i) {
+            int by = cy + 62 + i * 48;
+            BOOL sel = (st->post_menu_sel == i);
+            DWORD bbg = sel ? 0xEE1D4ED8u : 0xCC1E293Bu;
+            DWORD bbd = sel ? 0xFF60A5FAu : 0xAA475569u;
+            DWORD bfg = sel ? 0xFFFFFFFFu : 0xFFCBD5E1u;
+            if (i == 2 && sel) {
+                bbg = 0xEE991B1Bu;
+                bbd = 0xFFF87171u;
+            }
+            st->post_btn_rect[i][0] = btn_x;
+            st->post_btn_rect[i][1] = by;
+            st->post_btn_rect[i][2] = btn_w;
+            st->post_btn_rect[i][3] = btn_h;
+
+            hud_push_quad((float)btn_x, (float)by, (float)btn_w, (float)btn_h, bbg);
+            hud_push_quad((float)btn_x, (float)by, (float)btn_w, 1.0f, bbd);
+            hud_push_quad((float)btn_x, (float)(by + btn_h - 1), (float)btn_w, 1.0f, bbd);
+            hud_push_quad((float)btn_x, (float)by, 1.0f, (float)btn_h, bbd);
+            hud_push_quad((float)(btn_x + btn_w - 1), (float)by, 1.0f, (float)btn_h, bbd);
+
+            if (sel) {
+                hud_draw_text((float)(btn_x + 12), (float)(by + 12), 2.0f, 0xFFFACC15u, ">");
+            }
+            hud_draw_text((float)(btn_x + 30) + 1.0f, (float)(by + 12) + 1.0f, 2.0f, 0xEE000000u, labels[i]);
+            hud_draw_text((float)(btn_x + 30), (float)(by + 12), 2.0f, bfg, labels[i]);
+        }
+
+        /* Centered footer controls hint */
+        {
+            int hlen = 0;
+            float hscale = 1.0f;
+            float hx;
+            while (hint[hlen]) ++hlen;
+            hx = (float)cx + ((float)card_w - (float)hlen * 6.0f * hscale) * 0.5f;
+            hud_draw_text(hx, (float)(cy + card_h - 24), hscale, 0xFF94A3B8u, hint);
+        }
+    }
 
     if (g_hud_vcount < 3) return;
 

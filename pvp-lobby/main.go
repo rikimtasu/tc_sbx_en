@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,6 +152,8 @@ func runQuickVsCPU(cfg LobbyConfig, exeOverride string, portOverride int) error 
 	sess.rules = cfg.Rules
 	sess.localTeam = append([]int(nil), cfg.P1Team...)
 	sess.hotseatP2 = append([]int(nil), cfg.P2Team...)
+	sess.localBGMOverride = cfg.LocalBGMOverride
+	sess.localBGMKey = cfg.LocalBGMKey
 	sess.mu.Unlock()
 
 	if err := sess.ArmVsCPU(true); err != nil {
@@ -211,7 +214,35 @@ func main() {
 		return
 	}
 
+	// Reserve a unique local IPC/UDP slot automatically when opening multiple
+	// Lobby windows on the same PC (zero CLI flags required!).
+	var slotLock net.Listener
+	isSecondary := false
+	if *ipcPort == 0 {
+		baseIPC := cfg.IPCPort
+		baseUDP := cfg.UDPPort
+		for offset := 0; offset < 8; offset++ {
+			lockPort := baseIPC + 1000 + offset
+			if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", lockPort)); err == nil {
+				slotLock = ln
+				if offset > 0 {
+					isSecondary = true
+					cfg.IPCPort = baseIPC + offset
+					cfg.UDPPort = baseUDP + offset
+					if cfg.PlayerName == "" || cfg.PlayerName == "Player 1" {
+						cfg.PlayerName = fmt.Sprintf("Player %d", offset+1)
+					}
+				}
+				break
+			}
+		}
+	}
+	if slotLock != nil {
+		defer slotLock.Close()
+	}
+
 	app := NewLobbyAppFromConfig(cfg)
+	app.isSecondary = isSecondary
 	defer func() {
 		app.saveConfig()
 		app.session.Close()

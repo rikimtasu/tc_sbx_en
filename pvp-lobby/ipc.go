@@ -101,6 +101,9 @@ func (g *GameIPC) ArmMatch(rules CustomRules, mode int, seed uint32, p1Roster, p
 	if err := g.Send(rules.FormatRosterCommand(1, p2Roster)); err != nil {
 		return err
 	}
+	if err := g.Send(rules.FormatBGMKeyCommand()); err != nil {
+		return err
+	}
 	if err := g.Send(rules.FormatArmCommand(mode, seed)); err != nil {
 		return err
 	}
@@ -108,6 +111,14 @@ func (g *GameIPC) ArmMatch(rules CustomRules, mode int, seed uint32, p1Roster, p
 		return g.Send("LAUNCH")
 	}
 	return nil
+}
+
+func (g *GameIPC) SendPlayBGM(key string) error {
+	k := strings.TrimSpace(key)
+	if k == "" || !isValidEngineBGMKey(k) {
+		return fmt.Errorf("invalid BGM key %q", key)
+	}
+	return g.Send("PLAY_BGM " + k)
 }
 
 func (g *GameIPC) SendLaunch() error {

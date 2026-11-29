@@ -131,14 +131,20 @@ type LobbySession struct {
 	activeRec        *ReplayFile
 	lastSavedRep     string
 
+	// Local BGM override & live now-playing status
+	localBGMOverride bool
+	localBGMKey      string
+	nowPlayingBGM    string
+
 	// State hash map by turn seq for desync detection
 	localHashes  map[uint32]string
 	remoteHashes map[uint32]string
 
-	logs      []LogEntry
-	ipc       *GameIPC
-	discovery *LanDiscovery
-	onChange  func()
+	logs          []LogEntry
+	ipc           *GameIPC
+	discovery     *LanDiscovery
+	onChange      func()
+	onMatchLaunch func()
 }
 
 func NewLobbySession(ipcPort int, onChange func()) *LobbySession {
@@ -183,6 +189,36 @@ func (s *LobbySession) SetEditionLabel(ed string) {
 	s.mu.Unlock()
 }
 
+func (s *LobbySession) SetOnMatchLaunch(fn func()) {
+	s.mu.Lock()
+	s.onMatchLaunch = fn
+	s.mu.Unlock()
+}
+
+func isLocalMachineIP(ipStr string) bool {
+	ipStr = strings.TrimSpace(ipStr)
+	if ipStr == "" || ipStr == "localhost" || ipStr == "127.0.0.1" || ipStr == "::1" {
+		return true
+	}
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP != nil && ipnet.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *LobbySession) DiscoveredRooms() []DiscoveredRoom {
 	if s.discovery == nil {
 		return nil
@@ -208,6 +244,46 @@ func (s *LobbySession) SetAutoRecordLocal(enabled bool) {
 	s.autoRecordLocal = enabled
 	s.mu.Unlock()
 	s.notify()
+}
+
+func (s *LobbySession) SetLocalBGMOverride(enabled bool, key string) {
+	s.mu.Lock()
+	s.localBGMOverride = enabled
+	s.localBGMKey = strings.TrimSpace(key)
+	s.mu.Unlock()
+	s.notify()
+}
+
+func (s *LobbySession) LocalBGMOverride() (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.localBGMOverride, s.localBGMKey
+}
+
+func (s *LobbySession) NowPlayingBGM() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nowPlayingBGM
+}
+
+func (s *LobbySession) PlayBGMLive(key string) error {
+	k := strings.TrimSpace(key)
+	if err := s.ipc.SendPlayBGM(k); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.nowPlayingBGM = k
+	s.addLogLocked("info", "Switched live in-game BGM to: %s", k)
+	s.mu.Unlock()
+	s.notify()
+	return nil
+}
+
+func (s *LobbySession) applyLocalBGMOverrideLocked(r CustomRules) CustomRules {
+	if s.localBGMOverride && isValidEngineBGMKey(s.localBGMKey) {
+		r.BGMKey = s.localBGMKey
+	}
+	return r
 }
 
 func (s *LobbySession) startRecordingLocked(isOnline bool, modeLabel, p1Name, p2Name string, seed uint32, rules CustomRules, p1, p2 []int) {
@@ -264,7 +340,8 @@ func (s *LobbySession) PlayReplay(rep *ReplayFile) error {
 	s.role = RoleHotseat
 	s.inMatch = true
 	s.activeRec = nil // do not re-record while watching a replay
-	s.setPendingLocked(PvpModeReplay, rep.Seed, rep.Rules, rep.P1Roster, rep.P2Roster, true, 0, "", 0)
+	localRules := s.applyLocalBGMOverrideLocked(rep.Rules)
+	s.setPendingLocked(PvpModeReplay, rep.Seed, localRules, rep.P1Roster, rep.P2Roster, true, 0, "", 0)
 	s.pendingReplay = rep
 	s.addLogLocked("info", "Launching Replay: %s vs %s (%d turns, seed=0x%08x)", rep.P1Name, rep.P2Name, len(rep.Turns), rep.Seed)
 	s.mu.Unlock()
@@ -273,7 +350,7 @@ func (s *LobbySession) PlayReplay(rep *ReplayFile) error {
 	if err := s.ipc.SendReplayPayload(rep); err != nil {
 		return nil // pendingReplay will auto-stream on HELLO!
 	}
-	_ = s.ipc.ArmMatch(rep.Rules, PvpModeReplay, rep.Seed, rep.P1Roster, rep.P2Roster, true)
+	_ = s.ipc.ArmMatch(localRules, PvpModeReplay, rep.Seed, rep.P1Roster, rep.P2Roster, true)
 	return nil
 }
 
@@ -500,9 +577,6 @@ func (s *LobbySession) attachPeerConn(conn net.Conn) {
 	s.peerHostIP = remoteIP
 	s.localReady = false
 	s.remoteReady = false
-	if s.role == RoleGuest && s.localUDPPort == 27850 {
-		s.localUDPPort = 27851 // avoid collision when testing 2 instances on 1 PC
-	}
 	rulesCopy := s.rules
 	name := s.playerName
 	role := s.role
@@ -679,7 +753,8 @@ func (s *LobbySession) HostLaunchMatch() error {
 	s.localHashes = make(map[uint32]string)
 	s.remoteHashes = make(map[uint32]string)
 	s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
-	s.setPendingLocked(PvpModeNetHost, seed, rulesCopy, p1, p2, true, localUDP, remoteUDPAddr, delay)
+	localRules := s.applyLocalBGMOverrideLocked(rulesCopy)
+	s.setPendingLocked(PvpModeNetHost, seed, localRules, p1, p2, true, localUDP, remoteUDPAddr, delay)
 	s.pendingReplay = nil
 	s.startRecordingLocked(true, "GekkoNet PvP", s.playerName, s.peerName, seed, rulesCopy, p1, p2)
 	_ = s.sendPeerLocked(NetMsg{
@@ -692,12 +767,16 @@ func (s *LobbySession) HostLaunchMatch() error {
 		InputDelay:  delay,
 	})
 	s.addLogLocked("net", "MATCH LAUNCHED via GekkoNet UDP (local :%d <-> %s, delay=%df, seed=0x%08x)", localUDP, remoteUDPAddr, delay, seed)
+	onLaunch := s.onMatchLaunch
 	s.mu.Unlock()
 	s.notify()
 
 	_ = s.ipc.SendGekkoConfig(localUDP, remoteUDPAddr, delay, 5000)
-	if err := s.ipc.ArmMatch(rulesCopy, PvpModeNetHost, seed, p1, p2, true); err != nil {
-		// Game not launched yet; pendingActive will auto-launch it on HELLO!
+	if err := s.ipc.ArmMatch(localRules, PvpModeNetHost, seed, p1, p2, true); err != nil {
+		// Game not launched yet; auto-launch SBXtream.exe so pendingActive arms & jumps into battle!
+		if onLaunch != nil {
+			go onLaunch()
+		}
 		return nil
 	}
 	return nil
@@ -739,18 +818,19 @@ func (s *LobbySession) ArmHotseat(injectRosters bool) error {
 	seed := randomSeed32()
 	s.matchSeed = seed
 	s.inMatch = true
-	s.setPendingLocked(PvpModeLocalHotseat, seed, rulesCopy, p1, p2, injectRosters, 0, "", 0)
+	localRules := s.applyLocalBGMOverrideLocked(rulesCopy)
+	s.setPendingLocked(PvpModeLocalHotseat, seed, localRules, p1, p2, injectRosters, 0, "", 0)
 	s.pendingReplay = nil
-	s.startRecordingLocked(false, "Hotseat 2P", s.playerName, "Player 2", seed, rulesCopy, p1, p2)
+	s.startRecordingLocked(false, "Hotseat 2P", s.playerName, "Player 2", seed, localRules, p1, p2)
 	if injectRosters {
-		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — jumping straight into battle!", rulesCopy.SummaryLine())
+		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — jumping straight into battle!", localRules.SummaryLine())
 	} else {
-		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — pick teams in VS CPU.", rulesCopy.SummaryLine())
+		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — pick teams in VS CPU.", localRules.SummaryLine())
 	}
 	s.mu.Unlock()
 	s.notify()
 
-	if err := s.ipc.ArmMatch(rulesCopy, PvpModeLocalHotseat, seed, p1, p2, injectRosters); err != nil {
+	if err := s.ipc.ArmMatch(localRules, PvpModeLocalHotseat, seed, p1, p2, injectRosters); err != nil {
 		// Keep pendingActive so Launch Game immediately arms & launches on HELLO!
 		return nil
 	}
@@ -779,14 +859,15 @@ func (s *LobbySession) ArmVsCPU(injectRosters bool) error {
 	seed := randomSeed32()
 	s.matchSeed = seed
 	s.inMatch = true
-	s.setPendingLocked(PvpModeVsCPU, seed, rulesCopy, p1, p2, injectRosters, 0, "", 0)
+	localRules := s.applyLocalBGMOverrideLocked(rulesCopy)
+	s.setPendingLocked(PvpModeVsCPU, seed, localRules, p1, p2, injectRosters, 0, "", 0)
 	s.pendingReplay = nil
 	s.activeRec = nil
-	s.addLogLocked("info", "VS CPU ARMED (%s) — jumping straight into battle!", rulesCopy.SummaryLine())
+	s.addLogLocked("info", "VS CPU ARMED (%s) — jumping straight into battle!", localRules.SummaryLine())
 	s.mu.Unlock()
 	s.notify()
 
-	if err := s.ipc.ArmMatch(rulesCopy, PvpModeVsCPU, seed, p1, p2, injectRosters); err != nil {
+	if err := s.ipc.ArmMatch(localRules, PvpModeVsCPU, seed, p1, p2, injectRosters); err != nil {
 		return nil
 	}
 	return nil
@@ -813,6 +894,16 @@ func (s *LobbySession) handlePeerMsg(msg NetMsg) {
 		}
 		if msg.UDPPort >= 1024 && msg.UDPPort <= 65535 {
 			s.peerUDPPort = msg.UDPPort
+		}
+		// Prevent UDP port collision when running Host + Guest on the same PC
+		if s.role == RoleGuest && isLocalMachineIP(s.peerHostIP) && s.peerUDPPort > 0 && s.localUDPPort == s.peerUDPPort {
+			newPort := s.peerUDPPort + 1
+			if newPort > 65535 {
+				newPort = 27850
+			}
+			s.localUDPPort = newPort
+			_ = s.sendPeerLocked(NetMsg{Type: "HELLO", Name: s.playerName, UDPPort: s.localUDPPort})
+			s.addLogLocked("net", "Same-PC test detected: auto-switched Guest GekkoNet UDP port to :%d (Host is :%d).", s.localUDPPort, s.peerUDPPort)
 		}
 		s.addLogLocked("net", "Peer identified as %s (UDP :%d).", s.peerName, s.peerUDPPort)
 		s.mu.Unlock()
@@ -895,14 +986,20 @@ func (s *LobbySession) handlePeerMsg(msg NetMsg) {
 		remoteUDPAddr := fmt.Sprintf("%s:%d", peerIP, hostUDP)
 		delay := s.inputDelay
 		s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
-		s.setPendingLocked(PvpModeNetGuest, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster, true, localUDP, remoteUDPAddr, delay)
+		localRules := s.applyLocalBGMOverrideLocked(*msg.Rules)
+		s.setPendingLocked(PvpModeNetGuest, msg.Seed, localRules, msg.P1Roster, msg.P2Roster, true, localUDP, remoteUDPAddr, delay)
 		s.pendingReplay = nil
 		s.startRecordingLocked(true, "GekkoNet PvP", s.peerName, s.playerName, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster)
 		s.addLogLocked("net", "MATCH LAUNCHED via GekkoNet UDP (local :%d <-> %s, delay=%df, seed=0x%08x)", localUDP, remoteUDPAddr, delay, msg.Seed)
+		onLaunch := s.onMatchLaunch
 		s.mu.Unlock()
 		s.notify()
 		_ = s.ipc.SendGekkoConfig(localUDP, remoteUDPAddr, delay, 5000)
-		_ = s.ipc.ArmMatch(*msg.Rules, PvpModeNetGuest, msg.Seed, msg.P1Roster, msg.P2Roster, true)
+		if err := s.ipc.ArmMatch(localRules, PvpModeNetGuest, msg.Seed, msg.P1Roster, msg.P2Roster, true); err != nil {
+			if onLaunch != nil {
+				go onLaunch()
+			}
+		}
 
 	case "TURN":
 		s.recordRemoteHash(msg.Seq, msg.StateHash)
@@ -1115,6 +1212,31 @@ func (s *LobbySession) handleGameEvent(ev GameEvent) {
 			s.mu.Unlock()
 			s.notify()
 		}
+	case "BGM_NOW":
+		if len(ev.Args) >= 1 {
+			k := ev.Args[0]
+			s.mu.Lock()
+			s.nowPlayingBGM = k
+			s.addLogLocked("game", "In-game BGM changed to: %s", k)
+			s.mu.Unlock()
+			s.notify()
+		}
+	case "REMATCH_REQ":
+		s.mu.Lock()
+		canAutoReady := (s.role == RoleHost || s.role == RoleGuest) && s.peerConnected && !s.localReady
+		s.addLogLocked("game", "In-game Quick Rematch requested.")
+		s.mu.Unlock()
+		if canAutoReady {
+			if err := s.ToggleReady(); err != nil {
+				s.AddLog("err", "Rematch ready failed: %v", err)
+			}
+		} else {
+			s.notify()
+		}
+	case "REMATCH_LOCAL":
+		s.AddLog("game", "In-game Quick Rematch started!")
+	case "EXIT_GAME":
+		s.AddLog("game", "Exited SBXtream.exe from post-match menu.")
 	case "BATTLE_END":
 		if len(ev.Args) >= 3 {
 			w, _ := strconv.Atoi(ev.Args[0])

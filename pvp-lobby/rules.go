@@ -19,9 +19,10 @@ type CustomRules struct {
 	PresetName     string `json:"preset_name"`
 	BalanceProfile string `json:"balance_profile"` // "vs" (_対戦) or "sb" (_SB)
 
-	Stage   int `json:"stage"`    // 0..3 (VSCPU01..VSCPU04)
-	BGM     int `json:"bgm"`      // 0..27
-	TimeVal int `json:"time_val"` // 0..3 presets, or >3 custom maxframe
+	Stage   int    `json:"stage"`             // 0..3 (VSCPU01..VSCPU04)
+	BGM     int    `json:"bgm"`               // 0..27 built-in VS CPU, 28 = Random (Synced)
+	BGMKey  string `json:"bgm_key,omitempty"` // optional explicit BGM.ini section or custom bgm/<key>.(ogg|wav)
+	TimeVal int    `json:"time_val"`          // 0..3 presets, or >3 custom maxframe
 
 	MaxCost       int   `json:"max_cost"`       // Team cost cap (default 15, 0 = unlimited)
 	MaxPartySize  int   `json:"max_party_size"` // 1..5
@@ -185,6 +186,15 @@ func (r CustomRules) ValidateTeam(charIDs []int) (totalCost int, err error) {
 		return totalCost, fmt.Errorf("team cost %d exceeds cap %d", totalCost, r.MaxCost)
 	}
 	return totalCost, nil
+}
+
+// FormatBGMKeyCommand builds the BGM_KEY IPC line expected by patch-src/pvp_mod.c.
+func (r CustomRules) FormatBGMKeyCommand() string {
+	k := strings.TrimSpace(r.BGMKey)
+	if k == "" || !isValidEngineBGMKey(k) {
+		return "BGM_KEY -"
+	}
+	return "BGM_KEY " + k
 }
 
 // FormatArmCommand builds the exact ARM IPC line expected by patch-src/pvp_mod.c.

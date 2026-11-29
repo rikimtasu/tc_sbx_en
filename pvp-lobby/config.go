@@ -21,6 +21,8 @@ type LobbyConfig struct {
 	ForceJPText      bool        `json:"force_jp_text"`
 	AutoRecordOnline bool        `json:"auto_record_online"`
 	AutoRecordLocal  bool        `json:"auto_record_local"`
+	LocalBGMOverride bool        `json:"local_bgm_override"`
+	LocalBGMKey      string      `json:"local_bgm_key,omitempty"`
 	Rules            CustomRules `json:"rules"`
 	P1Team           []int       `json:"p1_team"`
 	P2Team           []int       `json:"p2_team"`
@@ -75,6 +77,9 @@ func LoadLobbyConfig(path string) LobbyConfig {
 	}
 	if cfg.Rules.CpuDifficulty < 0 || cfg.Rules.CpuDifficulty > 3 {
 		cfg.Rules.CpuDifficulty = 1
+	}
+	if cfg.Rules.BGM < 0 || cfg.Rules.BGM > BGMIndexRandom {
+		cfg.Rules.BGM = 0
 	}
 	if len(cfg.P1Team) == 0 {
 		cfg.P1Team = []int{1, 2, 3, 4, 28}

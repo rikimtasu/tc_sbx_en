@@ -15,16 +15,18 @@ const (
 	tabLobby = iota
 	tabRules
 	tabTeams
+	tabBGM
 	tabReplays
 	tabLog
 	tabTranslate
 )
 
 type LobbyApp struct {
-	win        *mygo.Window
-	session    *LobbySession
-	i18n       *I18n
-	configPath string
+	win         *mygo.Window
+	session     *LobbySession
+	i18n        *I18n
+	configPath  string
+	isSecondary bool
 
 	activeTab int
 	scroll    ui.ScrollState
@@ -70,6 +72,15 @@ type LobbyApp struct {
 	autoRecordLocal  bool
 	replaysList      []*ReplayFile
 
+	// BGM selection & Custom BGM import state
+	bgmFilter        string
+	bgmCategory      int // 0=Official VS 28, 1=Bonus OST, 2=Custom Imported
+	bgmImportPath    string
+	bgmImportTitle   string
+	localBGMOverride bool
+	localBGMKey      string
+	customBGMs       []BGMTrack
+
 	// Translation Editor state
 	transFilter string
 	transDraft  map[string]*string
@@ -106,6 +117,8 @@ func NewLobbyAppFromConfig(cfg LobbyConfig) *LobbyApp {
 		forceJPText:      cfg.ForceJPText,
 		autoRecordOnline: cfg.AutoRecordOnline,
 		autoRecordLocal:  cfg.AutoRecordLocal,
+		localBGMOverride: cfg.LocalBGMOverride,
+		localBGMKey:      cfg.LocalBGMKey,
 		playerNameIn:     cfg.PlayerName,
 		hostPortInput:    fmt.Sprintf(":%d", cfg.UDPPort),
 		joinAddrInput:    fmt.Sprintf("127.0.0.1:%d", cfg.UDPPort),
@@ -114,7 +127,31 @@ func NewLobbyAppFromConfig(cfg LobbyConfig) *LobbyApp {
 		if app.win != nil {
 			app.win.Update(func() {
 				app.syncRuleInputsFromSession()
+				app.session.mu.Lock()
+				udp := app.session.localUDPPort
+				app.session.mu.Unlock()
+				if udp >= 1024 && udp <= 65535 {
+					app.udpPortInput = strconv.Itoa(udp)
+				}
 			})
+		}
+	})
+	app.session.SetOnMatchLaunch(func() {
+		p := parseIntOr(app.ipcPortInput, 27841)
+		app.session.ipc.SetPort(p)
+		_, hasW, hasG := DetectGameInstall(app.gameExeInput)
+		if !hasW || !hasG {
+			_ = InstallPvPDLLs(app.gameExeInput)
+		}
+		if err := LaunchGameInstance(app.gameExeInput, p, app.allowMultiInst, app.forceJPText); err != nil {
+			app.session.AddLog("err", "Auto-launch SBXtream.exe failed: %v", err)
+			if app.win != nil {
+				app.win.Update(func() {
+					app.setBanner(true, "Match launched, but failed to auto-start SBXtream.exe: "+err.Error())
+				})
+			}
+		} else {
+			app.session.AddLog("game", "Auto-launched SBXtream.exe (IPC :%d) — jumping straight into online match!", p)
 		}
 	})
 	app.session.mu.Lock()
@@ -130,16 +167,19 @@ func NewLobbyAppFromConfig(cfg LobbyConfig) *LobbyApp {
 	app.session.netStats.DelayFrames = cfg.InputDelay
 	app.session.autoRecordOnline = cfg.AutoRecordOnline
 	app.session.autoRecordLocal = cfg.AutoRecordLocal
+	app.session.localBGMOverride = cfg.LocalBGMOverride
+	app.session.localBGMKey = cfg.LocalBGMKey
 	app.session.mu.Unlock()
 
 	app.syncRuleInputsFromSession()
 	app.refreshTransDraft()
 	app.replaysList = ListReplayFiles(DefaultReplaysDir())
+	app.customBGMs = ListCustomBGMs(cfg.GameExe)
 	return app
 }
 
 func (a *LobbyApp) saveConfig() {
-	if a.session == nil {
+	if a.session == nil || a.isSecondary {
 		return
 	}
 	a.session.mu.Lock()
@@ -154,6 +194,8 @@ func (a *LobbyApp) saveConfig() {
 		ForceJPText:      a.forceJPText,
 		AutoRecordOnline: a.autoRecordOnline,
 		AutoRecordLocal:  a.autoRecordLocal,
+		LocalBGMOverride: a.localBGMOverride,
+		LocalBGMKey:      a.localBGMKey,
 		Rules:            a.session.rules,
 		P1Team:           append([]int(nil), a.session.localTeam...),
 		P2Team:           append([]int(nil), a.session.hotseatP2...),
@@ -358,6 +400,12 @@ func (a *LobbyApp) view(c *ui.Context) {
 				tabBtn(tabLobby, tr.T("tab.lobby"))
 				tabBtn(tabRules, tr.T("tab.rules"))
 				tabBtn(tabTeams, tr.T("tab.teams"))
+				if a.activeTab == tabBGM {
+					ui.PrimaryButton(c.Key("tab_bgm"), tr.T("tab.bgm"))
+				} else if ui.Button(c.Key("tab_bgm"), tr.T("tab.bgm")).Clicked() {
+					a.activeTab = tabBGM
+					a.customBGMs = ListCustomBGMs(a.gameExeInput)
+				}
 				if a.activeTab == tabReplays {
 					ui.PrimaryButton(c.Key("tab_replays"), tr.Tf("tab.replays", len(a.replaysList)))
 				} else if ui.Button(c.Key("tab_replays"), tr.Tf("tab.replays", len(a.replaysList))).Clicked() {
@@ -411,6 +459,8 @@ func (a *LobbyApp) view(c *ui.Context) {
 				a.viewRulesTab(c, t, role, rules)
 			case tabTeams:
 				a.viewTeamsTab(c, t, role, rules, localTeam, hotseatP2)
+			case tabBGM:
+				a.viewBGMTab(c, t, role, rules, connected)
 			case tabReplays:
 				a.viewReplaysTab(c, t, connected)
 			case tabLog:
@@ -841,6 +891,43 @@ func (a *LobbyApp) viewRulesTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 					a.session.UpdateRules(rules)
 					a.saveConfig()
 				}
+			}
+		})
+
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr.T("bgm.rules_quick")).FontSize(12)
+			activeBGMName := ResolveBGMDisplayName(rules.BGM, rules.BGMKey, a.customBGMs)
+			if a.localBGMOverride && a.localBGMKey != "" {
+				activeBGMName = ResolveBGMDisplayName(rules.BGM, a.localBGMKey, a.customBGMs)
+			}
+			ui.Badge(c, activeBGMName).Background(ui.Hex("#0369a1")).TextColor(ui.Hex("#ffffff"))
+			if ui.Button(c.Key("rules_bgm_prev"), "◀").Disabled(readOnly).Clicked() {
+				next := rules.BGM - 1
+				if next < 0 {
+					next = len(BuiltinVSCPUBGMKeys) - 1
+				}
+				rules.BGM = next
+				rules.BGMKey = ""
+				a.session.UpdateRules(rules)
+				a.saveConfig()
+			}
+			if ui.Button(c.Key("rules_bgm_next"), "▶").Disabled(readOnly).Clicked() {
+				next := (rules.BGM + 1) % len(BuiltinVSCPUBGMKeys)
+				rules.BGM = next
+				rules.BGMKey = ""
+				a.session.UpdateRules(rules)
+				a.saveConfig()
+			}
+			if ui.Button(c.Key("rules_bgm_rand"), tr.T("bgm.random")).Disabled(readOnly).Clicked() {
+				rules.BGM = BGMIndexRandom
+				rules.BGMKey = ""
+				a.session.UpdateRules(rules)
+				a.saveConfig()
+			}
+			ui.Spacer(c)
+			if ui.Button(c.Key("rules_open_bgm"), tr.T("bgm.open_tab")).Clicked() {
+				a.activeTab = tabBGM
+				a.customBGMs = ListCustomBGMs(a.gameExeInput)
 			}
 		})
 
@@ -1309,6 +1396,259 @@ func (a *LobbyApp) viewTranslateTab(c *ui.Context, t *ui.Theme) {
 				ui.TextInput(c.Key("tr_"+lang+"_"+k), ptr).Grow(1)
 				if *ptr != prev {
 					tr.SetValue(k, *ptr)
+				}
+			})
+		}
+	})
+}
+
+func (a *LobbyApp) selectBGMTrack(role NetRole, rules CustomRules, track BGMTrack) {
+	tr := a.i18n
+	readOnly := role == RoleGuest
+	if readOnly || a.localBGMOverride {
+		a.localBGMOverride = true
+		a.localBGMKey = track.Key
+		a.session.SetLocalBGMOverride(true, track.Key)
+		a.saveConfig()
+		a.setBanner(false, tr.Tf("banner.bgm_selected", track.Name))
+		return
+	}
+	if track.VSIndex >= 0 && track.VSIndex < len(BuiltinVSCPUBGMKeys) {
+		rules.BGM = track.VSIndex
+		rules.BGMKey = ""
+	} else {
+		if rules.BGM < 0 || rules.BGM >= len(BuiltinVSCPUBGMKeys) {
+			rules.BGM = 0 // safe built-in fallback if peer lacks custom track
+		}
+		rules.BGMKey = track.Key
+	}
+	a.session.UpdateRules(rules)
+	a.saveConfig()
+	a.setBanner(false, tr.Tf("banner.bgm_selected", track.Name))
+}
+
+func (a *LobbyApp) viewBGMTab(c *ui.Context, t *ui.Theme, role NetRole, rules CustomRules, connected bool) {
+	tr := a.i18n
+	readOnly := role == RoleGuest
+	nowPlaying := a.session.NowPlayingBGM()
+
+	activeKey := ResolveEngineBGMKey(rules.BGM, rules.BGMKey)
+	activeDisplay := ResolveBGMDisplayName(rules.BGM, rules.BGMKey, a.customBGMs)
+	if a.localBGMOverride && a.localBGMKey != "" {
+		activeKey = a.localBGMKey
+		activeDisplay = ResolveBGMDisplayName(rules.BGM, a.localBGMKey, a.customBGMs)
+	}
+
+	// Card 1: Active BGM & Live Switcher
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, tr.T("bgm.title")).FontSize(14).Bold()
+			ui.Spacer(c)
+			if ui.Button(c.Key("bgm_random"), tr.T("bgm.random")).Disabled(readOnly && !a.localBGMOverride).Clicked() {
+				if a.localBGMOverride {
+					a.localBGMOverride = false
+					a.localBGMKey = ""
+					a.session.SetLocalBGMOverride(false, "")
+				}
+				if !readOnly {
+					rules.BGM = BGMIndexRandom
+					rules.BGMKey = ""
+					a.session.UpdateRules(rules)
+				}
+				a.saveConfig()
+				a.setBanner(false, tr.Tf("banner.bgm_selected", tr.T("bgm.random")))
+			}
+			canPlayNow := connected && activeKey != ""
+			if ui.PrimaryButton(c.Key("bgm_play_active"), tr.T("bgm.play_now")).Disabled(!canPlayNow).Clicked() {
+				if err := a.session.PlayBGMLive(activeKey); err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.setBanner(false, tr.Tf("banner.bgm_live", activeDisplay))
+				}
+			}
+		})
+
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, tr.T("bgm.active_label")).FontSize(12).Bold()
+			ui.Badge(c, activeDisplay).Background(ui.Hex("#0369a1")).TextColor(ui.Hex("#ffffff"))
+			if nowPlaying != "" {
+				ui.Text(c, tr.T("bgm.now_playing")).FontSize(12).TextColor(t.TextMuted)
+				ui.Badge(c, ResolveBGMDisplayName(-1, nowPlaying, a.customBGMs)).Background(ui.Hex("#15803d")).TextColor(ui.Hex("#ffffff"))
+			}
+		})
+
+		if ui.Checkbox(c.Key("bgm_local_ov"), &a.localBGMOverride, tr.T("bgm.local_override")).Changed() {
+			if a.localBGMOverride && a.localBGMKey == "" {
+				a.localBGMKey = activeKey
+			}
+			a.session.SetLocalBGMOverride(a.localBGMOverride, a.localBGMKey)
+			a.saveConfig()
+		}
+		ui.Text(c, tr.T("bgm.hotkey_hint")).FontSize(11).TextColor(t.TextMuted).Wrap()
+	})
+
+	// Card 2: Import Custom BGM (Non-Destructive)
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, tr.T("bgm.import_title")).FontSize(14).Bold()
+			ui.Spacer(c)
+			if ui.Button(c.Key("bgm_refresh_custom"), tr.T("bgm.refresh")).Clicked() {
+				a.customBGMs = ListCustomBGMs(a.gameExeInput)
+			}
+		})
+
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if ui.Button(c.Key("bgm_browse"), tr.T("bgm.import_browse")).Clicked() {
+				go func() {
+					picked, err := PickAudioFileDialog(tr.T("bgm.import_title"))
+					if a.win != nil {
+						a.win.Update(func() {
+							if err != nil {
+								a.setBanner(true, err.Error())
+							} else if picked != "" {
+								a.bgmImportPath = picked
+								if strings.TrimSpace(a.bgmImportTitle) == "" {
+									a.bgmImportTitle = strings.TrimSuffix(filepath.Base(picked), filepath.Ext(picked))
+								}
+							}
+						})
+					}
+				}()
+			}
+			ui.TextInput(c.Key("bgm_import_path"), &a.bgmImportPath).Grow(1).Placeholder(tr.T("bgm.import_path_ph"))
+			ui.TextInput(c.Key("bgm_import_title"), &a.bgmImportTitle).Width(220).Placeholder(tr.T("bgm.import_name_ph"))
+			if ui.PrimaryButton(c.Key("bgm_import_go"), tr.T("bgm.import_submit")).Clicked() {
+				track, err := ImportCustomBGM(a.gameExeInput, a.bgmImportPath, a.bgmImportTitle)
+				if err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.customBGMs = ListCustomBGMs(a.gameExeInput)
+					a.bgmImportPath = ""
+					a.bgmImportTitle = ""
+					a.bgmCategory = 2
+					a.selectBGMTrack(role, rules, track)
+					a.setBanner(false, tr.Tf("banner.bgm_imported", track.Name, strings.ToUpper(track.Format)))
+				}
+			}
+		})
+
+		ui.Text(c, tr.Tf("bgm.folder_fmt", CustomBGMDir(a.gameExeInput))).FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, tr.T("bgm.import_hint")).FontSize(11).TextColor(t.TextMuted).Wrap()
+	})
+
+	// Card 3: Track Browser (Official 28 VS / Bonus OST / Imported Custom)
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(8).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			catBtn := func(cat int, lbl string) {
+				if a.bgmCategory == cat {
+					ui.PrimaryButton(c.Key(fmt.Sprintf("bgm_cat_%d", cat)), lbl)
+				} else if ui.Button(c.Key(fmt.Sprintf("bgm_cat_%d", cat)), lbl).Clicked() {
+					a.bgmCategory = cat
+				}
+			}
+			catBtn(0, tr.T("bgm.cat_vscpu"))
+			catBtn(1, tr.Tf("bgm.cat_extra", len(BuiltinExtraBGMs)))
+			catBtn(2, tr.Tf("bgm.cat_custom", len(a.customBGMs)))
+			ui.Spacer(c)
+			ui.TextInput(c.Key("bgm_filter"), &a.bgmFilter).Width(220).Placeholder(tr.T("bgm.filter_ph"))
+		})
+
+		var list []BGMTrack
+		switch a.bgmCategory {
+		case 0:
+			list = BuiltinVSCPUBGMs()
+		case 1:
+			list = BuiltinExtraBGMs
+		case 2:
+			list = a.customBGMs
+		}
+
+		filt := strings.ToLower(strings.TrimSpace(a.bgmFilter))
+		var filtered []BGMTrack
+		for _, trk := range list {
+			if filt != "" &&
+				!strings.Contains(strings.ToLower(trk.Name), filt) &&
+				!strings.Contains(strings.ToLower(trk.Key), filt) {
+				continue
+			}
+			filtered = append(filtered, trk)
+		}
+
+		if len(filtered) == 0 && a.bgmCategory == 2 {
+			ui.Text(c, tr.T("bgm.empty_custom")).FontSize(12).TextColor(t.TextMuted).Wrap()
+		}
+
+		const cols = 2
+		for rowStart := 0; rowStart < len(filtered); rowStart += cols {
+			rowEnd := rowStart + cols
+			if rowEnd > len(filtered) {
+				rowEnd = len(filtered)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				for i := rowStart; i < rowEnd; i++ {
+					trk := filtered[i]
+					isActive := (activeKey != "" && activeKey == trk.Key)
+					bg := t.Background
+					border := t.Border
+					if isActive {
+						bg = ui.Hex("#0c4a6e")
+						border = ui.Hex("#38bdf8")
+					}
+					ui.Row(c.Key("bgm_card_"+trk.Key)).Grow(1).Background(bg).Border(1, border).Radius(8).Padding(8).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							title := trk.Name
+							if trk.VSIndex >= 0 {
+								title = fmt.Sprintf("%02d. %s", trk.VSIndex+1, trk.Name)
+							}
+							ui.Text(c, title).FontSize(12).Bold()
+							sub := trk.Key
+							if trk.Category == "custom" {
+								mb := float64(trk.SizeBytes) / (1024.0 * 1024.0)
+								sub = fmt.Sprintf("%s • %.2f MB • %s", strings.ToUpper(trk.Format), mb, trk.Key)
+							}
+							ui.Text(c, sub).FontSize(10).TextColor(t.TextMuted)
+						})
+
+						if isActive {
+							ui.Badge(c, tr.T("bgm.selected_tag")).Background(ui.Hex("#0284c7")).TextColor(ui.Hex("#ffffff"))
+						} else if ui.Button(c.Key("bgm_sel_"+trk.Key), tr.T("bgm.use_track")).Clicked() {
+							a.selectBGMTrack(role, rules, trk)
+						}
+
+						if connected {
+							if ui.Button(c.Key("bgm_play_"+trk.Key), "▶").Clicked() {
+								if err := a.session.PlayBGMLive(trk.Key); err != nil {
+									a.setBanner(true, err.Error())
+								} else {
+									a.setBanner(false, tr.Tf("banner.bgm_live", trk.Name))
+								}
+							}
+						}
+
+						if trk.Category == "custom" {
+							if ui.Button(c.Key("bgm_del_"+trk.Key), tr.T("bgm.delete")).Clicked() {
+								if err := DeleteCustomBGM(a.gameExeInput, trk.Key); err != nil {
+									a.setBanner(true, err.Error())
+								} else {
+									if rules.BGMKey == trk.Key {
+										rules.BGMKey = ""
+										a.session.UpdateRules(rules)
+									}
+									if a.localBGMKey == trk.Key {
+										a.localBGMKey = ""
+										a.localBGMOverride = false
+										a.session.SetLocalBGMOverride(false, "")
+									}
+									a.customBGMs = ListCustomBGMs(a.gameExeInput)
+									a.saveConfig()
+									a.setBanner(false, tr.Tf("banner.bgm_deleted", trk.Name))
+								}
+							}
+						}
+					})
+				}
+				if rowEnd-rowStart < cols {
+					ui.Spacer(c)
 				}
 			})
 		}

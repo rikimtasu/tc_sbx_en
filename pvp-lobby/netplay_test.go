@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -658,5 +659,123 @@ func TestI18nLoadEditSaveAndReset(t *testing.T) {
 	}
 	if got := tr2.T("tab.lobby"); got != origJA {
 		t.Fatalf("expected reset to restore %q, got %q", origJA, got)
+	}
+}
+
+func makeMinimalPCMWAV() []byte {
+	// 44-byte RIFF/WAVE 16-bit stereo 44.1kHz PCM with 4 bytes of silence
+	buf := make([]byte, 48)
+	copy(buf[0:4], "RIFF")
+	buf[4] = 40 // file size - 8
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	buf[16] = 16 // PCM chunk size
+	buf[20] = 1  // wFormatTag = PCM
+	buf[22] = 2  // channels = 2
+	// sample rate = 44100 (0x0000AC44)
+	buf[24] = 0x44
+	buf[25] = 0xAC
+	// byte rate = 176400 (0x0002B110)
+	buf[28] = 0x10
+	buf[29] = 0xB1
+	buf[30] = 0x02
+	buf[32] = 4  // block align
+	buf[34] = 16 // bits per sample
+	copy(buf[36:40], "data")
+	buf[40] = 4
+	return buf
+}
+
+func TestBGMSelectionCustomImportAndLiveSwitch(t *testing.T) {
+	tmp := t.TempDir()
+	fakeExe := filepath.Join(tmp, "SBXtream.exe")
+	if err := os.WriteFile(fakeExe, []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Import a valid OGG file + a valid PCM WAV file (including Unicode title)
+	srcOgg := filepath.Join(tmp, "My Epic Boss Theme!.ogg")
+	if err := os.WriteFile(srcOgg, []byte("OggS\x00\x02dummyoggpayload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srcWav := filepath.Join(tmp, "ボス戦テーマ.wav")
+	if err := os.WriteFile(srcWav, makeMinimalPCMWAV(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	trOgg, err := ImportCustomBGM(fakeExe, srcOgg, "My Epic Boss Theme!")
+	if err != nil {
+		t.Fatalf("ImportCustomBGM(.ogg) failed: %v", err)
+	}
+	if !strings.HasPrefix(trOgg.Key, "c_") || len(trOgg.Key) > MaxBGMKeyLen || trOgg.Format != "ogg" {
+		t.Fatalf("unexpected imported OGG track: %+v", trOgg)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "bgm", trOgg.Key+".ogg")); err != nil {
+		t.Fatalf("expected non-destructive bgm/<key>.ogg on disk: %v", err)
+	}
+
+	trWav, err := ImportCustomBGM(fakeExe, srcWav, "ボス戦テーマ")
+	if err != nil {
+		t.Fatalf("ImportCustomBGM(.wav) failed: %v", err)
+	}
+	if !strings.HasPrefix(trWav.Key, "c_") || len(trWav.Key) > MaxBGMKeyLen || trWav.Format != "wav" || trWav.Name != "ボス戦テーマ" {
+		t.Fatalf("unexpected imported WAV track: %+v", trWav)
+	}
+
+	// 2. Listing preserves Unicode titles and finds both files
+	listed := ListCustomBGMs(fakeExe)
+	if len(listed) != 2 {
+		t.Fatalf("expected 2 custom BGMs, got %d: %+v", len(listed), listed)
+	}
+	if got := ResolveBGMDisplayName(0, trWav.Key, listed); got != "[Custom] ボス戦テーマ" {
+		t.Fatalf("unexpected display name: %q", got)
+	}
+
+	// 3. IPC BGM_KEY during ArmVsCPU + live PLAY_BGM + BGM_NOW callback
+	mock := startMockGameServer(t)
+	defer mock.close()
+
+	sess := NewLobbySessionWithDiscovery(mock.port, 0, nil)
+	defer sess.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok, _, _, _ := sess.ipc.Status(); ok {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	rules := DefaultStandardRules()
+	rules.BGMKey = trOgg.Key
+	sess.UpdateRules(rules)
+	if err := sess.ArmVsCPU(true); err != nil {
+		t.Fatalf("ArmVsCPU failed: %v", err)
+	}
+	mock.waitForPrefix(t, "BGM_KEY "+trOgg.Key)
+	mock.waitForPrefix(t, "LAUNCH")
+
+	if err := sess.PlayBGMLive(trWav.Key); err != nil {
+		t.Fatalf("PlayBGMLive failed: %v", err)
+	}
+	mock.waitForPrefix(t, "PLAY_BGM "+trWav.Key)
+	mock.emit("BGM_NOW BGM_P018")
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if sess.NowPlayingBGM() == "BGM_P018" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if sess.NowPlayingBGM() != "BGM_P018" {
+		t.Fatalf("expected NowPlayingBGM=BGM_P018, got %q", sess.NowPlayingBGM())
+	}
+
+	// 4. Delete custom track cleans up bgm/ cleanly
+	if err := DeleteCustomBGM(fakeExe, trOgg.Key); err != nil {
+		t.Fatalf("DeleteCustomBGM failed: %v", err)
+	}
+	listedAfter := ListCustomBGMs(fakeExe)
+	if len(listedAfter) != 1 || listedAfter[0].Key != trWav.Key {
+		t.Fatalf("expected only WAV track remaining after delete, got %+v", listedAfter)
 	}
 }

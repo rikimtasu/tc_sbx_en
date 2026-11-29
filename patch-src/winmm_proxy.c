@@ -498,10 +498,36 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
 
     length = GetModuleFileNameW(NULL, path, MAX_PATH);
     while (length && path[length - 1] != L'\\') --length;
-    if (length + 17 < MAX_PATH) {
+    if (length + 32 < MAX_PATH) {
         wchar_t log_path[MAX_PATH];
+        char env_port[16];
+        DWORD port_len = GetEnvironmentVariableA("SBX_PVP_PORT", env_port, sizeof(env_port));
+        BOOL use_port_suffix = FALSE;
+        if (port_len > 0 && port_len <= 6) {
+            const char def_port[] = "27841";
+            DWORD k;
+            use_port_suffix = (port_len != 5);
+            if (!use_port_suffix) {
+                for (k = 0; k < 5; ++k) {
+                    if (env_port[k] != def_port[k]) { use_port_suffix = TRUE; break; }
+                }
+            }
+        }
         for (index = 0; index < length; ++index) log_path[index] = path[index];
-        for (index = 0; index < 17; ++index) log_path[length + index] = log_name[index];
+        if (use_port_suffix) {
+            const wchar_t prefix[] = L"tc_sbx_patch_";
+            const wchar_t suffix[] = L".log";
+            DWORD pos = length, k;
+            for (k = 0; prefix[k]; ++k) log_path[pos++] = prefix[k];
+            for (k = 0; k < port_len; ++k) {
+                char c = env_port[k];
+                if (c >= '0' && c <= '9') log_path[pos++] = (wchar_t)c;
+            }
+            for (k = 0; suffix[k]; ++k) log_path[pos++] = suffix[k];
+            log_path[pos] = 0;
+        } else {
+            for (index = 0; index < 17; ++index) log_path[length + index] = log_name[index];
+        }
         log_file = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
 

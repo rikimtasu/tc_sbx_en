@@ -50,12 +50,15 @@
 
 #define MAX_ROSTER_SLOTS  5
 #define MAX_CHARA_NAME    64
+#define MAX_BGM_KEY       32
+#define MAX_CUSTOM_BGMS   64
 #define IPC_LINE_MAX      1024
 #define IPC_OUT_QUEUE     64
 
 /* ---------- Verified SBXtream.exe v1.19 Addresses ---------- */
 
 #define ADDR_MUTEX_JNE        0x00461B66u
+#define ADDR_WINMAIN_PAUSE    0x00461F57u
 #define ADDR_WINMAIN_TICK     0x00461F71u
 #define ADDR_RNG_MOD          0x00462140u
 #define ADDR_DIRECT_RAND_CALL 0x0049ABD5u
@@ -71,10 +74,18 @@
 #define ADDR_EX_UPDATE_CALL   0x004C6EDBu
 #define ADDR_EX_GATE2_CALL    0x004C6F4Du
 #define ADDR_UNIT_LOAD_TGT    0x004A95EFu
+#define ADDR_BG_ART_CREATE    0x004A92EEu
+#define ADDR_BG_LAYOUT_LOAD   0x004A9450u
+#define ADDR_BG_LAYOUT_TICK   0x004A99DEu
+#define ADDR_LOAD_SCREEN_CALL 0x004C54B6u
+#define ADDR_RESULT_INIT_CALL 0x004C8D39u
 #define ADDR_TGT_SEL_INIT     0x004D7E26u
 #define ADDR_ENDSCENE_HOOK    0x0044D030u
 
 /* Engine functions called directly for deterministic remote commits */
+#define FN_CHECK_WIN_PAUSE    0x004056D0u
+#define FN_ENGINE_PAUSE_ANIM  0x00466830u
+#define FN_CLOCK_SET_PAUSED   0x00490970u
 #define FN_GET_FRAME_DT       0x00490910u
 #define FN_IS_BTL_ACTIVE      0x004C4390u
 #define FN_BTL_UPDATE         0x004C5400u
@@ -90,6 +101,8 @@
 #define FN_GET_ACTIVE_SIDE    0x004DC870u
 #define FN_EX_WIN_UPDATE      0x0049F140u
 #define FN_CMD_UI_DTOR        0x004D8CD0u
+#define FN_CMD_UI_ON_CLICK    0x004D8E10u
+#define FN_CMD_UI_UPDATE      0x004D92D0u
 #define FN_CMD_UI_GET_STATE   0x004D6CC0u
 #define FN_CMD_UI_SET_STATE   0x004D6CA0u
 #define FN_CMD_UI_OPEN_LEADER 0x004D7BF0u
@@ -103,6 +116,7 @@
 #define FN_UNIT_GET_ATK_FLAG  0x00498260u
 #define FN_UNIT_FINALIZE_RMB  0x00497E00u
 #define FN_BTL_CLEAR_QUEUE    0x004DC3B0u
+#define FN_BTL_ANIM_TICK      0x004DCB40u
 #define FN_GET_STAGE_PARAM    0x004A5FD0u
 #define FN_LOAD_EPA           0x0045BC40u
 #define FN_FREE_EPA           0x0045BB80u
@@ -113,6 +127,19 @@
 #define FN_PANEL_ADD_UNIT     0x004D71B0u
 #define FN_TGT_SEL_INIT       0x004D6570u
 #define FN_D3D_UNBIND_TEX     0x0042DEE0u
+#define FN_BGM_LOAD           0x00480DC0u
+#define FN_BGM_STOP           0x00480E30u
+#define FN_BGM_START          0x00480E90u
+#define FN_GET_BGM_NAME_BY_ID 0x004022F0u
+#define FN_LOAD_SCREEN_INIT   0x004A23F0u
+#define FN_BG_ART_CREATE      0x0049D280u
+#define FN_BG_ART_SET_POS     0x0049D1A0u
+#define FN_BG_LAYOUT          0x0049D6E0u
+#define FN_RESULT_INIT        0x004CAD70u
+#define FN_GET_SIDE_HP        0x004A6400u
+#define FN_GET_SIDE_EX        0x004A6500u
+#define FN_GET_SIDE_SCORE_HI  0x004A68E0u
+#define FN_GET_SIDE_SCORE_LO  0x004A68F0u
 
 /* Engine globals */
 #define GLOB_D3D9_DEVICE      ((void *volatile *)0x005E644Cu)
@@ -125,13 +152,21 @@
 #define GLOB_BATTLE_ATLAS     ((BYTE *const *)0x00839128u)
 #define GLOB_CHARA_NAME_EPA   ((const char *const *)0x005ABB04u)
 #define GLOB_NAME_RECTS_PP    ((const int *const *const *)0x005B1F04u)
+#define GLOB_FRIEND_CHARA_CNT ((const DWORD *)0x00818804u)
 #define GLOB_ENEMY_CHARA_CNT  ((const DWORD *)0x00818808u)
+#define GLOB_FRIEND_UNIT_CNT  ((const DWORD *)0x0081880Cu)
 #define GLOB_ENEMY_UNIT_CNT   ((const DWORD *)0x00818810u)
+#define GLOB_FRIEND_UNITS     ((void *const *)0x00806994u)
 #define GLOB_ENEMY_UNITS      ((void *const *)0x008069BCu)
 #define GLOB_ENEMY_CHARAS     ((void *const *)0x00806A0Cu)
 #define GLOB_EX_WINDOW        ((void *volatile *)0x0083A280u)
+#define GLOB_BTL_CLICK_SKIP   ((volatile BYTE  *)0x0083A284u)
+#define GLOB_LOADER_TID       ((const volatile DWORD *)0x0083A28Cu)
 #define GLOB_EX_KEY           ((volatile DWORD *)0x0083A29Cu)
 #define GLOB_EX_TRIGGERED     ((volatile BYTE  *)0x0083C10Cu)
+#define GLOB_LOADER_HANDLE    ((void *const volatile *)0x0083C118u)
+#define GLOB_BATTLE_SPEED     ((volatile DWORD *)0x007F1EE0u)
+#define GLOB_OPTION_FLAGS     ((volatile DWORD *)0x007EFE74u)
 #define GLOB_STAGE_DATA       ((BYTE *)0x008187D8u)
 #define GLOB_SETTING_DATA     ((BYTE *)0x00806AA0u)
 #define GLOB_VSCPU_SLOTS      ((BYTE *)0x008420B0u)
@@ -141,6 +176,13 @@
 #define GLOB_VSCPU_BGM        ((DWORD *)0x00842B0Cu)
 #define GLOB_VSCPU_TIME       ((DWORD *)0x00842B10u)
 #define GLOB_VSCPU_STAGE_TBL  ((const char **)0x005CD65Cu)
+#define GLOB_VSCPU_BGM_TBL    ((const char *const *)0x005CD670u)
+#define GLOB_BGM_READY        ((const DWORD *)0x007EE10Cu)
+#define GLOB_SCRIPT_BGM_ID    ((const DWORD *)0x007F3E38u)
+#define GLOB_SCRIPT_BGM_TBL   ((void *const *)0x005E5F14u)
+#define GLOB_PAUSE_INACTIVE   ((volatile BYTE *)0x007F79C0u)
+#define GLOB_WIN_WAS_PAUSED   ((volatile BYTE *)0x005E5F1Cu)
+#define GLOB_CLOCK_PAUSED     ((volatile BYTE *)0x00805FBCu)
 
 /* ---------- Minimal CRT-free helpers ---------- */
 
@@ -477,6 +519,7 @@ typedef struct {
     int   ex_off_atk;
     int   ex_def_atk;
     int   cpu_difficulty; /* 0=Easy, 1=Normal, 2=Hard, 3=Very Hard (PVP_VS_CPU) */
+    char  bgm_key[MAX_BGM_KEY]; /* optional explicit BGM.ini section or custom bgm/<key>.ogg/.wav */
     int   roster_count[2];
     char  roster[2][MAX_ROSTER_SLOTS][MAX_CHARA_NAME];
 } PvpConfig;
@@ -516,6 +559,10 @@ static DWORD g_out_tail = 0;
 /* Armed config (set by Lobby) & live battle state */
 static PvpConfig    g_cfg;
 static BOOL         g_armed = FALSE;
+static BOOL         g_allow_multi = FALSE;
+static BOOL         g_pause_flag_saved = FALSE;
+static BYTE         g_orig_pause_bit = 0;
+static BOOL         g_unpause_fns_ok = FALSE;
 static volatile BOOL g_pending_launch = FALSE;
 static DWORD        g_winmain_frames = 0;
 static int          g_pvp_mode = PVP_OFF;
@@ -524,10 +571,22 @@ static BOOL         g_pvp_in_battle = FALSE;
 static BOOL         g_net_aborted = FALSE;
 static BOOL         g_battle_end_sent = FALSE;
 
-/* Deterministic PRNG */
+/* Deterministic PRNG (main simulation thread + dedicated loader thread stream) */
 static DWORD        g_rng_state = 0x1337C0DEu;
 static DWORD        g_rng_calls = 0;
 static BOOL         g_rng_seeded = FALSE;
+static BOOL         g_in_sim_step = FALSE;
+static DWORD        g_main_tid = 0;
+static DWORD        g_load_rng_state = 0x5A3C96E1u;
+static DWORD        g_load_rng_calls = 0;
+static BOOL         g_load_rng_seeded = FALSE;
+static BOOL         g_in_visual_only = FALSE;
+static BOOL         g_btl_anim_tick_ok = FALSE;
+static BOOL         g_cmd_ui_fns_ok = FALSE;
+static BOOL         g_p2_win_result = FALSE;
+static BOOL         g_speed_saved = FALSE;
+static DWORD        g_saved_battle_speed = 50u;
+static DWORD        g_saved_option_flags = 0u;
 
 /* Lockstep turn / rumble / EX state */
 static DWORD        g_turn_seq = 0;
@@ -757,19 +816,71 @@ typedef struct GekkoPeerConfig {
 static GekkoPeerConfig g_gk_cfg;
 static GekkoSession   *g_gk_session = NULL;
 static BOOL            g_gk_active = FALSE;
+static BOOL            g_gk_deferred_start = FALSE;
 static BOOL            g_gk_started = FALSE;
 static int             g_gk_local_handle = 0;
 static int             g_gk_remote_handle = 1;
 static BYTE            g_gk_delay = 2;
 static int             g_gk_pending_delay = -1;
 static BOOL            g_gk_hold_local_turn = FALSE;
+static BOOL            g_gk_release_skip_tick = FALSE;
+static BOOL            g_gk_hold_local_rumble = FALSE;
+static BOOL            g_gk_ex_fire_valid = FALSE;
+static DWORD           g_gk_ex_fire_key = 0;
+static int             g_gk_frame = -1;
+static DWORD           g_trace_prev_st = 0xFFFFFFFFu;
+static DWORD           g_trace_st_count = 0;
 static SbxGekkoInput   g_gk_out_q[GEKKO_OUT_Q_SIZE];
 static DWORD           g_gk_out_head = 0;
 static DWORD           g_gk_out_tail = 0;
 static DWORD           g_gk_stats_tick = 0;
 static BOOL            g_f9_prev = FALSE;
 static BOOL            g_f10_prev = FALSE;
+static BOOL            g_f7_prev = FALSE;
+static BOOL            g_f8_prev = FALSE;
 static PvpHudState     g_hud;
+
+/* Live BGM selection & custom bgm/ cycling state */
+static BOOL            g_bgm_fns_ok = FALSE;
+static BOOL            g_bgm_stop_ok = FALSE;
+static BOOL            g_bgm_name_fn_ok = FALSE;
+static volatile BOOL   g_pending_bgm_switch = FALSE;
+static char            g_pending_bgm_key[MAX_BGM_KEY];
+static char            g_live_bgm_key[MAX_BGM_KEY];
+static char            g_custom_bgm_keys[MAX_CUSTOM_BGMS][MAX_BGM_KEY];
+static int             g_custom_bgm_count = 0;
+static int             g_bgm_cycle_idx = 0;
+
+/* Post-Match In-Game Overlay Menu (Quick Rematch / Title Screen / Exit Game) */
+typedef HWND  (WINAPI *fn_GetForegroundWindow_t)(void);
+typedef DWORD (WINAPI *fn_GetWindowThreadProcessId_t)(HWND, LPDWORD);
+typedef BOOL  (WINAPI *fn_GetCursorPos_t)(LPPOINT);
+typedef BOOL  (WINAPI *fn_ScreenToClient_t)(HWND, LPPOINT);
+typedef BOOL  (WINAPI *fn_GetClientRect_t)(HWND, LPRECT);
+typedef BOOL  (WINAPI *fn_PostMessageA_t)(HWND, UINT, WPARAM, LPARAM);
+
+static struct {
+    BOOL                         loaded;
+    fn_GetForegroundWindow_t     GetForegroundWindow;
+    fn_GetWindowThreadProcessId_t GetWindowThreadProcessId;
+    fn_GetCursorPos_t            GetCursorPos;
+    fn_ScreenToClient_t          ScreenToClient;
+    fn_GetClientRect_t           GetClientRect;
+    fn_PostMessageA_t            PostMessageA;
+} g_u32;
+
+static BOOL            g_post_menu_active = FALSE;
+static DWORD           g_post_menu_frames = 0;
+static int             g_last_winner = -1;
+static int             g_last_battle_mode = PVP_OFF;
+static BOOL            g_pm_up_prev = FALSE;
+static BOOL            g_pm_down_prev = FALSE;
+static BOOL            g_pm_ok_prev = FALSE;
+static BOOL            g_pm_k1_prev = FALSE;
+static BOOL            g_pm_k2_prev = FALSE;
+static BOOL            g_pm_k3_prev = FALSE;
+static BOOL            g_pm_esc_prev = FALSE;
+static BOOL            g_pm_lmb_prev = FALSE;
 
 /* Local Replay recording / playback state */
 typedef struct {
@@ -814,6 +925,7 @@ static DWORD        g_tgt_tex_attrs[8];
 
 /* ---------- Original Engine Function Pointers ---------- */
 
+typedef int   (__cdecl *fn_check_win_pause_t)(HWND);
 typedef DWORD (__cdecl *fn_rng_mod_t)(DWORD);
 typedef int   (__cdecl *fn_crt_rand_t)(void);
 typedef BYTE  (__cdecl *fn_is_btl_active_t)(void);
@@ -823,6 +935,8 @@ typedef void  (__cdecl *fn_btl_init1_t)(DWORD, DWORD);
 typedef int   (__cdecl *fn_get_active_side_t)(void);
 typedef int   (__fastcall *fn_ex_win_update_t)(void *, void *, int);
 typedef void  (__fastcall *fn_cmd_ui_dtor_t)(void *, void *);
+typedef void  (__fastcall *fn_cmd_ui_on_click_t)(void *, void *);
+typedef int   (__fastcall *fn_cmd_ui_update_t)(void *, void *, int);
 typedef int   (__fastcall *fn_cmd_ui_get_state_t)(void *, void *);
 typedef void  (__fastcall *fn_cmd_ui_set_state_t)(void *, void *, int);
 typedef void  (__fastcall *fn_cmd_ui_open_leader_t)(void *, void *, int, int);
@@ -845,6 +959,16 @@ typedef void  (__fastcall *fn_panel_set_tgt_cnt_t)(void *, void *, int);
 typedef void  (__cdecl *fn_panel_add_unit_t)(void *);
 typedef void  (__fastcall *fn_tgt_sel_init_t)(void *, void *, DWORD, DWORD);
 typedef void  (__cdecl *fn_d3d_unbind_tex_t)(DWORD);
+typedef void  (__cdecl *fn_bgm_load_t)(const char *, int);
+typedef void  (__cdecl *fn_bgm_stop_t)(void);
+typedef void  (__cdecl *fn_bgm_start_t)(void);
+typedef const char *(__cdecl *fn_get_bgm_name_by_id_t)(DWORD);
+typedef BYTE  (__cdecl *fn_load_screen_init_t)(BYTE *);
+typedef void *(__cdecl *fn_bg_art_create_t)(const char *, const char *, const char *, const char *, int);
+typedef void  (__fastcall *fn_bg_art_set_pos_t)(void *, void *, int, int);
+typedef void  (__cdecl *fn_bg_layout_t)(int, DWORD);
+typedef void  (__cdecl *fn_result_init_t)(DWORD, int, DWORD, DWORD, DWORD, DWORD);
+typedef DWORD (__cdecl *fn_get_side_stat_t)(int);
 
 static fn_rng_mod_t g_orig_rng_mod = NULL;
 int _fltused = 0;
@@ -867,15 +991,24 @@ static void ipc_send_line(const char *line) {
     LeaveCriticalSection(&g_lock);
 }
 
+static DWORD read_live_side_hp(int side) {
+    BYTE *obj = ((BYTE *const *)0x00838B28u)[side & 1];
+    return obj ? *(DWORD *)(obj + 0x0C) : 0;
+}
+
+static DWORD read_live_side_ex(int side) {
+    BYTE *obj = ((BYTE *const *)0x00838B54u)[side & 1];
+    return obj ? *(DWORD *)(obj + 0x0C) : 0;
+}
+
 static DWORD compute_state_hash(void) {
-    fn_get_stage_param_t get_param = (fn_get_stage_param_t)FN_GET_STAGE_PARAM;
     DWORD h = 0x811C9DC5u;
     DWORD vals[6];
     int i;
-    vals[0] = get_param(0x05, 0); /* Friend HP */
-    vals[1] = get_param(0x06, 0); /* Enemy HP */
-    vals[2] = get_param(0x0A, 0); /* Friend EP/EX? */
-    vals[3] = get_param(0x0B, 0); /* Enemy EP/EX? */
+    vals[0] = read_live_side_hp(0);
+    vals[1] = read_live_side_hp(1);
+    vals[2] = read_live_side_ex(0);
+    vals[3] = read_live_side_ex(1);
     vals[4] = g_rng_state;
     vals[5] = g_rng_calls;
     for (i = 0; i < 6; ++i) {
@@ -887,30 +1020,67 @@ static DWORD compute_state_hash(void) {
 
 /* ---------- Deterministic PRNG ---------- */
 
-static DWORD xorshift32_next(void) {
-    DWORD x = g_rng_state;
+static DWORD xorshift32_step(DWORD *state, DWORD *calls) {
+    DWORD x = *state;
     if (x == 0) x = 0x1337C0DEu;
     x ^= x << 13;
     x ^= x >> 17;
     x ^= x << 5;
-    g_rng_state = x;
-    ++g_rng_calls;
+    *state = x;
+    ++(*calls);
     return x;
 }
 
+static BOOL is_battle_loader_thread(DWORD tid) {
+    if (g_in_visual_only) return FALSE;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || !g_load_rng_seeded) return FALSE;
+    if (tid == g_main_tid) return FALSE;
+    if (*GLOB_LOADER_TID != 0 && tid == *GLOB_LOADER_TID) return TRUE;
+    if (*GLOB_LOADER_HANDLE != NULL) return TRUE;
+    return FALSE;
+}
+
 static DWORD __cdecl detour_rng_mod(DWORD n) {
-    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_rng_seeded) {
-        DWORD r = xorshift32_next();
+    DWORD tid = GetCurrentThreadId();
+    if (g_in_sim_step && g_rng_seeded && tid == g_main_tid) {
+        DWORD r = xorshift32_step(&g_rng_state, &g_rng_calls);
+        return n ? (r % n) : 0;
+    }
+    if (is_battle_loader_thread(tid)) {
+        DWORD r = xorshift32_step(&g_load_rng_state, &g_load_rng_calls);
         return n ? (r % n) : 0;
     }
     return g_orig_rng_mod(n);
 }
 
+/* 0x0049ABD5 (inside BgArtAnim1::Tick 0x0049AB70) is the only CRT rand() call
+ * in the battle engine, and it is purely cosmetic (random hit-shake angle for
+ * the opponent's background standing art). Never advance g_rng_state here:
+ * Host displays Side 1 standing art while Guest displays Side 0, so sharing
+ * g_rng_state with cosmetic background sprite shakes would desync gameplay RNG! */
 static int __cdecl detour_battle_rand(void) {
-    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_rng_seeded) {
-        return (int)(xorshift32_next() & 0x7FFFu);
-    }
     return ((fn_crt_rand_t)ADDR_CRT_RAND)();
+}
+
+/* Normalize local user Options that directly affect battle timeline speed or
+ * EX triggering (Battle Speed 0x7F1EE0 and Auto-EX bit 0x10000 in 0x7EFE74)
+ * during Netplay/Replay so mismatched local Options never cause desyncs. */
+static void sync_battle_options_begin(void) {
+    if (!g_speed_saved) {
+        g_saved_battle_speed = *GLOB_BATTLE_SPEED;
+        g_saved_option_flags = *GLOB_OPTION_FLAGS;
+        g_speed_saved = TRUE;
+    }
+    *GLOB_BATTLE_SPEED = 50u;
+    *GLOB_OPTION_FLAGS = g_saved_option_flags & ~0x00010000u;
+}
+
+static void sync_battle_options_end(void) {
+    if (g_speed_saved) {
+        *GLOB_BATTLE_SPEED = g_saved_battle_speed;
+        *GLOB_OPTION_FLAGS = g_saved_option_flags;
+        g_speed_saved = FALSE;
+    }
 }
 
 /* ---------- IPC Line Parser (runs on IPC thread under g_lock) ---------- */
@@ -947,6 +1117,8 @@ static void handle_ipc_line(const char *line) {
         g_cfg.god_border = -1;
         g_armed = FALSE;
         g_net_aborted = TRUE;
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
         LeaveCriticalSection(&g_lock);
         ipc_send_line("ARMED 0 0");
         return;
@@ -984,6 +1156,57 @@ static void handle_ipc_line(const char *line) {
         if (delay > 15) delay = 15;
         g_gk_cfg.input_delay = (BYTE)delay;
         g_gk_pending_delay = delay;
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "BGM_KEY")) {
+        char key[MAX_BGM_KEY];
+        int i = 0;
+        pvp_zero(key, sizeof(key));
+        if (p) {
+            p = pvp_next_tok(p, tok, sizeof(tok));
+            if (tok[0] && !pvp_streq(tok, "-")) {
+                while (tok[i] && i < MAX_BGM_KEY - 1) {
+                    char ch = tok[i];
+                    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                        (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                        key[i] = ch;
+                    } else {
+                        break;
+                    }
+                    ++i;
+                }
+                key[i] = 0;
+            }
+        }
+        pvp_copy(g_cfg.bgm_key, key, sizeof(g_cfg.bgm_key));
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "PLAY_BGM")) {
+        char key[MAX_BGM_KEY];
+        int i = 0;
+        pvp_zero(key, sizeof(key));
+        if (p) {
+            p = pvp_next_tok(p, tok, sizeof(tok));
+            while (tok[i] && i < MAX_BGM_KEY - 1) {
+                char ch = tok[i];
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                    (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                    key[i] = ch;
+                } else {
+                    break;
+                }
+                ++i;
+            }
+            key[i] = 0;
+        }
+        if (key[0]) {
+            pvp_copy(g_pending_bgm_key, key, sizeof(g_pending_bgm_key));
+            g_pending_bgm_switch = TRUE;
+        }
         LeaveCriticalSection(&g_lock);
         return;
     }
@@ -1048,6 +1271,8 @@ static void handle_ipc_line(const char *line) {
     if (pvp_streq(cmd, "ABORT")) {
         g_net_aborted = TRUE;
         g_pending_launch = FALSE;
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
         LeaveCriticalSection(&g_lock);
         return;
     }
@@ -1282,6 +1507,230 @@ static DWORD WINAPI ipc_server_thread(LPVOID param) {
     }
 }
 
+/* ---------- In-Game BGM Selection, Custom bgm/ Scan & Live Switch ---------- */
+
+static const char *const k_vscpu_bgm_labels[28] = {
+    "01 STARRY CRUSADERS",
+    "02 METEOR STREAM",
+    "03 BLAZING STRIKE",
+    "04 DANCE WITH PEERESS",
+    "05 FATAL BEAT CLASH",
+    "06 ONE FOR ALL",
+    "07 CHANT OF SERAPH",
+    "08 SPLENDID TWISTER",
+    "09 TURBULENCE OF MAJESTY",
+    "10 AERIAL RAVE",
+    "11 AIR RAID",
+    "12 ASSAULT FIGHT",
+    "13 GRUDGE OF DARKNESS",
+    "14 CAMPANELLA SB MIX",
+    "15 LAPIS LAZULI",
+    "16 EMIYA SB MIX",
+    "17 TRY ON SB MIX",
+    "18 FLYABLE HEART",
+    "19 MECHA KOI RANMAN",
+    "20 FUTARISHOKU",
+    "21 ILL TRY MY BEST",
+    "22 YUMEMIBOSHI BOOM",
+    "23 STAR CARNIVAL INST",
+    "24 HOSHI NO YUUKI",
+    "25 HOSHI NO YUUKI IYASHI",
+    "26 LAST FORTUNE",
+    "27 MIRACLE MILKY WAY",
+    "28 MECHA MAJI SSS"
+};
+
+static BOOL bgm_get_game_dir(char *out, DWORD cap) {
+    DWORD n, last_slash = 0, i;
+    if (!out || cap < 16) return FALSE;
+    n = GetModuleFileNameA(NULL, out, cap - 1);
+    if (n == 0 || n >= cap - 1) {
+        out[0] = 0;
+        return FALSE;
+    }
+    out[n] = 0;
+    for (i = 0; i < n; ++i) {
+        if (out[i] == '\\' || out[i] == '/') last_slash = i + 1;
+    }
+    out[last_slash] = 0;
+    return last_slash > 0;
+}
+
+static BOOL bgm_file_exists_local(const char *key) {
+    char dir[MAX_PATH];
+    char path[MAX_PATH + 64];
+    int pos;
+    DWORD attr;
+    if (!key || !key[0]) return FALSE;
+    if (!bgm_get_game_dir(dir, sizeof(dir))) return FALSE;
+
+    pos = 0;
+    pos = pvp_append_str(path, pos, sizeof(path), dir);
+    pos = pvp_append_str(path, pos, sizeof(path), "bgm\\");
+    pos = pvp_append_str(path, pos, sizeof(path), key);
+    pos = pvp_append_str(path, pos, sizeof(path), ".ogg");
+    attr = GetFileAttributesA(path);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) return TRUE;
+
+    pos = 0;
+    pos = pvp_append_str(path, pos, sizeof(path), dir);
+    pos = pvp_append_str(path, pos, sizeof(path), "bgm\\");
+    pos = pvp_append_str(path, pos, sizeof(path), key);
+    pos = pvp_append_str(path, pos, sizeof(path), ".wav");
+    attr = GetFileAttributesA(path);
+    if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY)) return TRUE;
+
+    return FALSE;
+}
+
+static BOOL bgm_is_custom_key(const char *key) {
+    return (key && (key[0] == 'c' || key[0] == 'C') && key[1] == '_');
+}
+
+static void bgm_scan_ext(const char *dir, const char *pattern) {
+    char search[MAX_PATH + 32];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    int pos = 0;
+    pos = pvp_append_str(search, pos, sizeof(search), dir);
+    pos = pvp_append_str(search, pos, sizeof(search), pattern);
+    h = FindFirstFileA(search, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            DWORD len = pvp_strlen(fd.cFileName);
+            if (len > 4 && len - 4 < MAX_BGM_KEY && g_custom_bgm_count < MAX_CUSTOM_BGMS) {
+                char stem[MAX_BGM_KEY];
+                DWORD i;
+                BOOL ok = TRUE, dup = FALSE;
+                for (i = 0; i < len - 4; ++i) {
+                    char ch = fd.cFileName[i];
+                    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                        (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                        stem[i] = ch;
+                    } else {
+                        ok = FALSE;
+                        break;
+                    }
+                }
+                stem[len - 4] = 0;
+                if (ok && stem[0]) {
+                    int k;
+                    for (k = 0; k < g_custom_bgm_count; ++k) {
+                        if (pvp_streq(g_custom_bgm_keys[k], stem)) {
+                            dup = TRUE;
+                            break;
+                        }
+                    }
+                    if (!dup) {
+                        pvp_copy(g_custom_bgm_keys[g_custom_bgm_count], stem, len - 3);
+                        ++g_custom_bgm_count;
+                    }
+                }
+            }
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+static void bgm_scan_custom_files(void) {
+    char dir[MAX_PATH];
+    g_custom_bgm_count = 0;
+    if (!bgm_get_game_dir(dir, sizeof(dir))) return;
+    bgm_scan_ext(dir, "bgm\\*.ogg");
+    bgm_scan_ext(dir, "bgm\\*.wav");
+}
+
+static void bgm_format_toast(const char *key, const char *override_label) {
+    int pos = 0, i;
+    const char *lbl = override_label;
+    if (!lbl || !lbl[0]) {
+        for (i = 0; i < 28; ++i) {
+            const char *tk = GLOB_VSCPU_BGM_TBL[i];
+            if (tk && pvp_streq(tk, key)) {
+                lbl = k_vscpu_bgm_labels[i];
+                break;
+            }
+        }
+        if (!lbl || !lbl[0]) lbl = key;
+    }
+    pos = pvp_append_str(g_hud.bgm_toast, pos, sizeof(g_hud.bgm_toast), "BGM: ");
+    pos = pvp_append_str(g_hud.bgm_toast, pos, sizeof(g_hud.bgm_toast), lbl);
+    pos = pvp_append_str(g_hud.bgm_toast, pos, sizeof(g_hud.bgm_toast), " [F7/F8]");
+    g_hud.bgm_toast_frames = 210;
+}
+
+static void bgm_switch_now(const char *key, const char *override_label) {
+    char msg[96];
+    int pos = 0;
+    if (!g_bgm_fns_ok || !key || !key[0]) return;
+    if (*GLOB_BGM_READY == 0) return;
+    if (bgm_is_custom_key(key) && !bgm_file_exists_local(key)) return;
+
+    pvp_zero(g_live_bgm_key, sizeof(g_live_bgm_key));
+    {
+        DWORD n = pvp_strlen(key);
+        if (n >= MAX_BGM_KEY) n = MAX_BGM_KEY - 1;
+        pvp_copy(g_live_bgm_key, key, n);
+        g_live_bgm_key[n] = 0;
+    }
+    ((fn_bgm_load_t)FN_BGM_LOAD)(g_live_bgm_key, 1);
+    ((fn_bgm_start_t)FN_BGM_START)();
+    bgm_format_toast(g_live_bgm_key, override_label);
+
+    pos = pvp_append_str(msg, pos, sizeof(msg), "BGM_NOW ");
+    pos = pvp_append_str(msg, pos, sizeof(msg), g_live_bgm_key);
+    ipc_send_line(msg);
+}
+
+static void bgm_cycle_step(int delta) {
+    int total;
+    const char *key = NULL;
+    const char *lbl = NULL;
+    bgm_scan_custom_files();
+    total = 28 + g_custom_bgm_count;
+    if (total <= 0) return;
+    g_bgm_cycle_idx = (g_bgm_cycle_idx + delta) % total;
+    if (g_bgm_cycle_idx < 0) g_bgm_cycle_idx += total;
+
+    if (g_bgm_cycle_idx < 28) {
+        key = GLOB_VSCPU_BGM_TBL[g_bgm_cycle_idx];
+        lbl = k_vscpu_bgm_labels[g_bgm_cycle_idx];
+    } else {
+        key = g_custom_bgm_keys[g_bgm_cycle_idx - 28];
+        lbl = key;
+    }
+    if (key && key[0]) {
+        bgm_switch_now(key, lbl);
+    }
+}
+
+/* Stops lingering Victory/Battle BGM when exiting battle back to Title/Menu,
+ * and restores the script/title BGM recorded in GLOB_SCRIPT_BGM_ID (0x007F3E38)
+ * if one was active before battle started. */
+static void bgm_restore_after_battle(void) {
+    g_hud.bgm_toast_frames = 0;
+    if (!g_bgm_fns_ok || *GLOB_BGM_READY == 0) return;
+    {
+        DWORD bgm_word = *GLOB_SCRIPT_BGM_ID;
+        if (bgm_word != 0 && *GLOB_SCRIPT_BGM_TBL != NULL && g_bgm_name_fn_ok) {
+            int loop = (int)((bgm_word >> 31) & 1u);
+            DWORD id = bgm_word & 0x0FFFFFFFu;
+            const char *name = ((fn_get_bgm_name_by_id_t)FN_GET_BGM_NAME_BY_ID)(id);
+            if (name && name[0]) {
+                ((fn_bgm_load_t)FN_BGM_LOAD)(name, loop);
+                ((fn_bgm_start_t)FN_BGM_START)();
+                if (g_log) g_log("PvP: restored menu/title BGM after battle exit.\r\n");
+                return;
+            }
+        }
+        if (g_bgm_stop_ok) {
+            ((fn_bgm_stop_t)FN_BGM_STOP)();
+            if (g_log) g_log("PvP: stopped battle/victory BGM after battle exit.\r\n");
+        }
+    }
+}
+
 /* ---------- Custom Rules & Roster Injection ---------- */
 
 static void apply_custom_rules_to_memory(void) {
@@ -1325,6 +1774,22 @@ static void apply_custom_rules_to_memory(void) {
     if (g_cfg.ex_off_atk > 0)   *(DWORD *)(setting + 0x3C) = (DWORD)g_cfg.ex_off_atk;
     if (g_cfg.ex_def_atk > 0)   *(DWORD *)(setting + 0x60) = (DWORD)g_cfg.ex_def_atk;
     if (g_cfg.shield_break > 0) *(DWORD *)(setting + 0x90) = (DWORD)g_cfg.shield_break;
+
+    /* Explicit BGM.ini section or Custom bgm/<key>.ogg/.wav override in StageData+0x238 (32 bytes) */
+    if (g_cfg.bgm_key[0] != 0) {
+        BOOL can_use = TRUE;
+        if (bgm_is_custom_key(g_cfg.bgm_key)) {
+            can_use = bgm_file_exists_local(g_cfg.bgm_key);
+        }
+        if (can_use) {
+            DWORD klen = pvp_strlen(g_cfg.bgm_key);
+            if (klen >= MAX_BGM_KEY) klen = MAX_BGM_KEY - 1;
+            pvp_zero(stage + 0x198, 5 * 32); /* clear stagebgm slots so lastbgm plays */
+            pvp_zero(stage + 0x238, MAX_BGM_KEY);
+            pvp_copy(stage + 0x238, g_cfg.bgm_key, klen);
+            bgm_format_toast(g_cfg.bgm_key, NULL);
+        }
+    }
 
     /* VS CPU Difficulty scaling (0=Easy, 1=Normal, 2=Hard, 3=Very Hard) */
     if (g_cfg.mode == PVP_VS_CPU) {
@@ -1400,16 +1865,35 @@ static BYTE __cdecl detour_vscpu_battle_setup(const char *stage_name, DWORD mode
             *GLOB_VSCPU_STAGE = (DWORD)g_cfg.stage;
             stage_name = GLOB_VSCPU_STAGE_TBL[g_cfg.stage];
         }
-        if (g_cfg.bgm >= 0 && g_cfg.bgm <= 27) {
+        if (g_cfg.bgm_key[0] != 0) {
+            /* Safe fallback index (0..27) without invoking rng_mod(28) */
+            *GLOB_VSCPU_BGM = (g_cfg.bgm >= 0 && g_cfg.bgm <= 27) ? (DWORD)g_cfg.bgm : 0u;
+        } else if (g_cfg.bgm == 28) {
+            /* Deterministic synced Random BGM (never consumes battle RNG) */
+            DWORD r = g_cfg.seed ? g_cfg.seed : GetTickCount();
+            DWORD pick = r % 28u;
+            *GLOB_VSCPU_BGM = pick;
+            g_bgm_cycle_idx = (int)pick;
+        } else if (g_cfg.bgm >= 0 && g_cfg.bgm <= 27) {
             *GLOB_VSCPU_BGM = (DWORD)g_cfg.bgm;
+            g_bgm_cycle_idx = g_cfg.bgm;
         }
         if (g_cfg.time_val >= 0 && g_cfg.time_val <= 3) {
             *GLOB_VSCPU_TIME = (DWORD)g_cfg.time_val;
         }
+        g_main_tid = GetCurrentThreadId();
+        g_rng_state = g_cfg.seed ? g_cfg.seed : 0x1337C0DEu;
+        g_rng_calls = 0;
+        g_rng_seeded = TRUE;
+        g_load_rng_state = (g_rng_state ^ 0x5A3C96E1u) | 1u;
+        g_load_rng_calls = 0;
+        g_load_rng_seeded = TRUE;
+        g_in_sim_step = TRUE;
     }
     LeaveCriticalSection(&g_lock);
 
     ok = ((fn_btl_setup_t)FN_BTL_SETUP)(stage_name, mode_type, a3, a4);
+    g_in_sim_step = FALSE;
 
     EnterCriticalSection(&g_lock);
     if (ok && g_armed && g_cfg.mode != PVP_OFF) {
@@ -1430,6 +1914,10 @@ static BYTE __cdecl detour_vscpu_battle_setup(const char *stage_name, DWORD mode
         g_injecting_remote_ex = FALSE;
         g_net_ex.valid = FALSE;
         g_battle_end_sent = FALSE;
+        g_p2_win_result = FALSE;
+        g_last_winner = -1;
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
         g_net_aborted = FALSE;
         g_tgt_tex_count = 0;
         g_rec_turn_seq = 0;
@@ -1460,13 +1948,32 @@ static void __cdecl detour_vscpu_battle_init(DWORD a, DWORD b) {
         /* Unlock 2-side manual control except in VS CPU (where AI controls Side 1) */
         *GLOB_MANUAL_ENEMY = (g_pvp_mode == PVP_VS_CPU) ? 0 : 1;
 
-        pvp_zero(&g_hud, sizeof(g_hud));
+        {
+            char saved_toast[64];
+            int saved_frames = g_hud.bgm_toast_frames;
+            pvp_copy(saved_toast, g_hud.bgm_toast, sizeof(saved_toast));
+            pvp_zero(&g_hud, sizeof(g_hud));
+            pvp_copy(g_hud.bgm_toast, saved_toast, sizeof(saved_toast));
+            g_hud.bgm_toast_frames = saved_frames;
+        }
         g_hud.visible = (g_pvp_mode != PVP_VS_CPU);
         g_hud.is_replay = (g_pvp_mode == PVP_REPLAY);
         g_hud.is_netplay = (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST);
+        g_hud.sync_cur = 0;
+        g_hud.sync_max = g_hud.is_netplay ? 5 : 0;
         g_hud.delay_frames = g_hud.is_netplay ? (int)g_gk_cfg.input_delay : 0;
         g_hud.replay_turn = 0;
         g_hud.replay_total = g_rep_turn_count;
+
+        if (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST || g_pvp_mode == PVP_REPLAY) {
+            sync_battle_options_begin();
+        }
+        g_gk_deferred_start = (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST);
+        g_gk_hold_local_turn = FALSE;
+        g_gk_release_skip_tick = FALSE;
+        g_gk_hold_local_rumble = FALSE;
+        g_gk_ex_fire_valid = FALSE;
+        g_gk_ex_fire_key = 0;
 
         pos = pvp_append_str(buf, pos, sizeof(buf), "BATTLE_START ");
         pos = pvp_append_int(buf, pos, sizeof(buf), g_pvp_mode);
@@ -1480,9 +1987,9 @@ static void __cdecl detour_vscpu_battle_init(DWORD a, DWORD b) {
         pos = pvp_append_uint(buf, pos, sizeof(buf), *(DWORD *)(GLOB_STAGE_DATA + 0x64));
         LeaveCriticalSection(&g_lock);
 
-        if (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST) {
-            gekko_session_start();
-        }
+        /* Defer gekko_session_start() until local BattleState reaches >= 0x05
+         * (after background asset-loading thread [0x83C118] finishes), so both
+         * peers start GekkoNet Frame 0 at the exact same post-load barrier. */
         ipc_send_line(buf);
         if (g_log_hex) g_log_hex("PvP: battle started, mode=", (DWORD)g_pvp_mode);
         return;
@@ -1513,6 +2020,106 @@ static void cache_target_texture(int count, void **units) {
         g_tgt_tex_units[i] = units ? units[i] : NULL;
         g_tgt_tex_attrs[i] = get_unit_target_attr(g_tgt_tex_units[i]);
     }
+}
+
+/* Fix vanilla chara.bbn copy-paste bug in extendSBX119.dat where Tsubame
+ * (charano=27) and Ciel (charano=60) VS/SB entries mistakenly point BackGraph
+ * and BackStunGraph at Lurushe (btl_BG_char56 / bt00_BGstun56) even though
+ * btl_BG_char27/60 and bt00_BGstun27/60 exist in extendSBX110.dat. */
+static void fix_chara_bg_art_entry(BYTE *cdata) {
+    DWORD charano = *(DWORD *)(cdata + 0x00);
+    const char *want_bg = NULL;
+    const char *want_stun = NULL;
+    if (charano == 27u) {
+        want_bg = "btl_BG_char27";
+        want_stun = "bt00_BGstun27";
+    } else if (charano == 60u) {
+        want_bg = "btl_BG_char60";
+        want_stun = "bt00_BGstun60";
+    }
+    if (want_bg && pvp_streq((const char *)(cdata + 0x188), "btl_BG_char56")) {
+        DWORD n = pvp_strlen(want_bg);
+        pvp_zero(cdata + 0x188, 0x20);
+        pvp_copy(cdata + 0x188, want_bg, n);
+    }
+    if (want_stun && pvp_streq((const char *)(cdata + 0x208), "bt00_BGstun56")) {
+        DWORD n = pvp_strlen(want_stun);
+        pvp_zero(cdata + 0x208, 0x20);
+        pvp_copy(cdata + 0x208, want_stun, n);
+    }
+}
+
+static void fix_stage_bg_art_bugs(BYTE *stage_data) {
+    DWORD side, i;
+    if (!stage_data) return;
+    for (side = 0; side < 2u; ++side) {
+        BYTE *base = stage_data + 0x258u + side * 0xD070u;
+        for (i = 0; i < 10u; ++i) {
+            BYTE *cdata = base + i * 0x14D8u;
+            if (cdata[0x188] != 0) {
+                fix_chara_bg_art_entry(cdata);
+            }
+        }
+    }
+}
+
+/* Hook at 0x004C54B6 (Loading screen init 0x004A23F0(StageData)):
+ * Vanilla 0x004A23F0 always displays Side 0 (StageData+0x258) characters.
+ * In Online PvP, show each player their OPPONENT ("enemy side") on the
+ * Loading Screen: Host (Side 0) sees Side 1 (StageData+0xD070), while Guest
+ * (Side 1) already sees Side 0 (StageData). */
+static BYTE __cdecl detour_load_screen_init(BYTE *stage_data) {
+    fix_stage_bg_art_bugs(stage_data);
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_HOST && stage_data == GLOB_STAGE_DATA) {
+        BYTE *enemy_base = stage_data + 0xD070u;
+        BYTE saved_flag = enemy_base[0x14];
+        BYTE ok;
+        enemy_base[0x14] = stage_data[0x14];
+        ok = ((fn_load_screen_init_t)FN_LOAD_SCREEN_INIT)(enemy_base);
+        enemy_base[0x14] = saved_flag;
+        return ok;
+    }
+    return ((fn_load_screen_init_t)FN_LOAD_SCREEN_INIT)(stage_data);
+}
+
+/* Hook at 0x004A92EE (Enemy standing-art creation inside BattleUnitLoad):
+ * On Guest (2P, Side 1), suppress Side 1's own background standing art so
+ * detour_unit_load_target_tex can display Host (Side 0 = Guest's opponent)
+ * in the Battle Background instead. */
+static void *__cdecl detour_bg_art_create(
+    const char *norm, const char *dmg, const char *atk, const char *stun, int pos) {
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) {
+        return NULL;
+    }
+    return ((fn_bg_art_create_t)FN_BG_ART_CREATE)(norm, dmg, atk, stun, pos);
+}
+
+/* Hook at 0x004A9450 and 0x004A99DE (Background standing-art layout 0x0049D6E0):
+ * On Guest (2P), pass Side 0's character count so opponent background art
+ * positions cleanly across the screen. */
+static void __cdecl detour_bg_layout(int flag, DWORD count) {
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) {
+        count = *GLOB_FRIEND_CHARA_CNT;
+    }
+    ((fn_bg_layout_t)FN_BG_LAYOUT)(flag, count);
+}
+
+/* Hook at 0x004C8D39 (BattleState 0x0F Result & Ranking setup 0x004CAD70):
+ * When 2P (Side 1) won in PvP/Hotseat/Replay, feed Side 1's exact Remaining HP,
+ * EX differential, and Score into the official Result & Ranking screen. */
+static void __cdecl detour_result_screen_init(
+    DWORD hp_rem, int ex_diff, DWORD score_lo, DWORD score_hi, DWORD p24, DWORD p25) {
+    if (g_pvp_in_battle && g_p2_win_result) {
+        fn_get_side_stat_t get_hp  = (fn_get_side_stat_t)FN_GET_SIDE_HP;
+        fn_get_side_stat_t get_ex  = (fn_get_side_stat_t)FN_GET_SIDE_EX;
+        fn_get_side_stat_t get_shi = (fn_get_side_stat_t)FN_GET_SIDE_SCORE_HI;
+        fn_get_side_stat_t get_slo = (fn_get_side_stat_t)FN_GET_SIDE_SCORE_LO;
+        hp_rem   = get_hp(1);
+        ex_diff  = (int)get_ex(1) - (int)get_ex(0);
+        score_lo = get_slo(1);
+        score_hi = get_shi(1);
+    }
+    ((fn_result_init_t)FN_RESULT_INIT)(hp_rem, ex_diff, score_lo, score_hi, p24, p25);
 }
 
 /* Hook at 0x004A95EF (end of BattleUnitLoad 0x004A8EA0):
@@ -1579,6 +2186,36 @@ static void __cdecl detour_unit_load_target_tex(int count, void **units) {
             }
         }
 
+        /* On Guest (2P, Side 1), create Battle Background standing art for
+         * Host's units (Side 0 = Guest's opponent) instead of Guest's own team. */
+        if (g_pvp_mode == PVP_NET_GUEST) {
+            DWORD friend_units = *GLOB_FRIEND_UNIT_CNT;
+            g_in_visual_only = TRUE;
+            for (i = 0; i < friend_units && i < 5; ++i) {
+                BYTE *u = (BYTE *)GLOB_FRIEND_UNITS[i];
+                BYTE *cinfo, *cdata;
+                void *art;
+                if (!u) continue;
+                cinfo = *(BYTE **)(u + 0x130);
+                cdata = cinfo ? *(BYTE **)(cinfo + 4) : NULL;
+                if (!cdata) continue;
+                art = ((fn_bg_art_create_t)FN_BG_ART_CREATE)(
+                    (const char *)(cdata + 0x188),
+                    (const char *)(cdata + 0x1A8),
+                    (const char *)(cdata + 0x1C8),
+                    (const char *)(cdata + 0x1E8),
+                    *(int *)(u + 0x1C));
+                if (art) {
+                    *(void **)(u + 0x10C) = art;
+                    *(void **)(cinfo + 0x1AC) = art;
+                    ((fn_bg_art_set_pos_t)FN_BG_ART_SET_POS)(
+                        art, NULL, *(int *)(u + 0x1C), *(int *)(u + 0x2C));
+                }
+            }
+            ((fn_bg_layout_t)FN_BG_LAYOUT)(1, *GLOB_FRIEND_CHARA_CNT);
+            g_in_visual_only = FALSE;
+        }
+
         if (g_log) g_log("PvP: blitted Side-1 acting nameplates and registered enemy units.\r\n");
     }
 }
@@ -1629,7 +2266,9 @@ static BOOL g_hud_logged = FALSE;
 
 static void __cdecl detour_endscene_hud(DWORD arg) {
     ((fn_d3d_unbind_tex_t)FN_D3D_UNBIND_TEX)(arg);
-    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_hud.visible) {
+    if ((g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_hud.visible) ||
+        (g_hud.bgm_toast_frames > 0 && g_hud.bgm_toast[0] != 0) ||
+        g_hud.post_menu_visible) {
         void *dev = *GLOB_D3D9_DEVICE;
         if (dev) {
             if (!g_hud_logged && g_log) {
@@ -1660,8 +2299,16 @@ static void gekko_session_stop(void) {
     }
     g_gk_session = NULL;
     g_gk_active = FALSE;
+    g_gk_deferred_start = FALSE;
     g_gk_started = FALSE;
     g_gk_hold_local_turn = FALSE;
+    g_gk_release_skip_tick = FALSE;
+    g_gk_hold_local_rumble = FALSE;
+    g_gk_ex_fire_valid = FALSE;
+    g_gk_ex_fire_key = 0;
+    g_gk_frame = -1;
+    g_trace_prev_st = 0xFFFFFFFFu;
+    g_trace_st_count = 0;
     g_gk_out_head = 0;
     g_gk_out_tail = 0;
     g_hud.visible = FALSE;
@@ -1746,7 +2393,14 @@ static BOOL gekko_session_start(void) {
     g_gk_hold_local_turn = FALSE;
     g_gk_stats_tick = 0;
 
-    pvp_zero(&g_hud, sizeof(g_hud));
+    {
+        char saved_toast[64];
+        int saved_frames = g_hud.bgm_toast_frames;
+        pvp_copy(saved_toast, g_hud.bgm_toast, sizeof(saved_toast));
+        pvp_zero(&g_hud, sizeof(g_hud));
+        pvp_copy(g_hud.bgm_toast, saved_toast, sizeof(saved_toast));
+        g_hud.bgm_toast_frames = saved_frames;
+    }
     g_hud.visible      = TRUE;
     g_hud.is_netplay   = TRUE;
     g_hud.sync_max     = 5;
@@ -1898,60 +2552,93 @@ static BOOL gekko_step_frame(void) {
         } else if (e->type == GEKKO_SEV_DESYNC_DETECTED) {
             g_hud.desynced = TRUE;
             gekko_publish_stats(TRUE);
-            if (g_log_hex) g_log_hex("PvP: GekkoNet DESYNC detected at frame ", (DWORD)e->data.desynced.frame);
+            if (g_log) {
+                char dmsg[224];
+                int dp = 0;
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), "PvP: GekkoNet DESYNC frame=");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), (DWORD)e->data.desynced.frame);
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " loc=");
+                dp = pvp_append_hex(dmsg, dp, sizeof(dmsg), e->data.desynced.local_checksum);
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " rem=");
+                dp = pvp_append_hex(dmsg, dp, sizeof(dmsg), e->data.desynced.remote_checksum);
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " st=");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), *GLOB_BATTLE_STATE);
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " hp=");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), read_live_side_hp(0));
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), "/");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), read_live_side_hp(1));
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " ex=");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), read_live_side_ex(0));
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), "/");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), read_live_side_ex(1));
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), " rng=");
+                dp = pvp_append_uint(dmsg, dp, sizeof(dmsg), g_rng_calls);
+                dp = pvp_append_str(dmsg, dp, sizeof(dmsg), "\r\n");
+                g_log(dmsg);
+            }
         }
     }
 
-    for (i = 0; i < gcount; ++i) {
-        GekkoGameEvent *ev = gev[i];
-        if (!ev) continue;
-        if (ev->type == GEKKO_EV_SAVE) {
-            DWORD h = compute_state_hash();
-            if (ev->data.save.state) *(DWORD *)ev->data.save.state = h;
-            if (ev->data.save.state_len) *ev->data.save.state_len = 4;
-            if (ev->data.save.checksum) *ev->data.save.checksum = h;
-        } else if (ev->type == GEKKO_EV_ADVANCE) {
-            int p_idx;
-            advanced = TRUE;
-            if (ev->data.adv.inputs && ev->data.adv.input_len >= 2u * sizeof(SbxGekkoInput)) {
-                for (p_idx = 0; p_idx < 2; ++p_idx) {
-                    const SbxGekkoInput *in = (const SbxGekkoInput *)(ev->data.adv.inputs + (DWORD)p_idx * sizeof(SbxGekkoInput));
-                    if (in->kind == SBX_IN_NONE) continue;
-                    if (in->kind == SBX_IN_TURN) {
-                        if (p_idx == g_local_side) {
-                            /* Our own turn reached confirmed frame -> release hold in perfect sync! */
-                            g_gk_hold_local_turn = FALSE;
-                        } else {
-                            EnterCriticalSection(&g_lock);
-                            g_net_turn.seq        = in->seq;
-                            g_net_turn.cmd        = (int)in->cmd;
-                            g_net_turn.leader_idx = (int)in->leader_idx;
-                            g_net_turn.target_idx = (int)in->target_idx;
-                            g_net_turn.valid      = TRUE;
-                            LeaveCriticalSection(&g_lock);
+    {
+        int adv_cnt = 0;
+        for (i = 0; i < gcount; ++i) {
+            GekkoGameEvent *ev = gev[i];
+            if (!ev) continue;
+            if (ev->type == GEKKO_EV_SAVE) {
+                DWORD h = compute_state_hash();
+                if (ev->data.save.state) *(DWORD *)ev->data.save.state = h;
+                if (ev->data.save.state_len) *ev->data.save.state_len = 4;
+                if (ev->data.save.checksum) *ev->data.save.checksum = h;
+            } else if (ev->type == GEKKO_EV_ADVANCE) {
+                int p_idx;
+                ++adv_cnt;
+                advanced = TRUE;
+                g_gk_frame = ev->data.adv.frame;
+                g_gk_ex_fire_valid = FALSE;
+                if (ev->data.adv.inputs && ev->data.adv.input_len >= 2u * sizeof(SbxGekkoInput)) {
+                    for (p_idx = 0; p_idx < 2; ++p_idx) {
+                        const SbxGekkoInput *in = (const SbxGekkoInput *)(ev->data.adv.inputs + (DWORD)p_idx * sizeof(SbxGekkoInput));
+                        if (in->kind == SBX_IN_NONE) continue;
+                        if (in->kind == SBX_IN_TURN) {
+                            if (p_idx == g_local_side) {
+                                /* Our own turn reached confirmed frame -> release hold and skip
+                                 * this tick so both Host and Guest enter State 0x0D on the exact
+                                 * same next GekkoNet frame (matching Guest's commit_remote_turn). */
+                                g_gk_hold_local_turn = FALSE;
+                                g_gk_release_skip_tick = TRUE;
+                            } else {
+                                EnterCriticalSection(&g_lock);
+                                g_net_turn.seq        = in->seq;
+                                g_net_turn.cmd        = (int)in->cmd;
+                                g_net_turn.leader_idx = (int)in->leader_idx;
+                                g_net_turn.target_idx = (int)in->target_idx;
+                                g_net_turn.valid      = TRUE;
+                                LeaveCriticalSection(&g_lock);
+                            }
+                        } else if (in->kind == SBX_IN_RUMBLE) {
+                            if (p_idx == g_local_side) {
+                                g_gk_hold_local_rumble = FALSE;
+                            } else {
+                                EnterCriticalSection(&g_lock);
+                                g_net_rumble.seq        = in->seq;
+                                g_net_rumble.leader_idx = (int)in->leader_idx;
+                                g_net_rumble.valid      = TRUE;
+                                LeaveCriticalSection(&g_lock);
+                            }
+                        } else if (in->kind == SBX_IN_EX) {
+                            /* Real-time per-frame EX trigger: inject identically on BOTH peers
+                             * on the exact same confirmed GekkoNet frame with zero pause/drift. */
+                            g_gk_ex_fire_key   = in->ex_key;
+                            g_gk_ex_fire_valid = TRUE;
+                        } else if (in->kind == SBX_IN_ABORT) {
+                            g_net_aborted = TRUE;
                         }
-                    } else if (in->kind == SBX_IN_RUMBLE) {
-                        if (p_idx != g_local_side) {
-                            EnterCriticalSection(&g_lock);
-                            g_net_rumble.seq        = in->seq;
-                            g_net_rumble.leader_idx = (int)in->leader_idx;
-                            g_net_rumble.valid      = TRUE;
-                            LeaveCriticalSection(&g_lock);
-                        }
-                    } else if (in->kind == SBX_IN_EX) {
-                        if (p_idx != g_local_side) {
-                            EnterCriticalSection(&g_lock);
-                            g_net_ex.seq           = in->seq;
-                            g_net_ex.ex_key        = in->ex_key;
-                            g_net_ex.trigger_frame = (int)in->ex_frame;
-                            g_net_ex.valid         = TRUE;
-                            LeaveCriticalSection(&g_lock);
-                        }
-                    } else if (in->kind == SBX_IN_ABORT) {
-                        g_net_aborted = TRUE;
                     }
                 }
             }
+        }
+        if (adv_cnt > 1 && g_log_hex) {
+            g_log_hex("PvP: WARNING multi GEKKO_EV_ADVANCE in one tick, count=", (DWORD)adv_cnt);
         }
     }
 
@@ -2047,6 +2734,29 @@ static void commit_remote_turn(int side, int cmd_type, int leader_idx, int targe
 
     clear_queue();
     *GLOB_BATTLE_STATE = 0x0Du;
+    if (g_log) {
+        char tmsg[192];
+        int tp = 0;
+        DWORD act_val = ((const DWORD *)0x00838B38u)[side & 1];
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), "PvP: REMOTE_TURN f=");
+        tp = pvp_append_int(tmsg, tp, sizeof(tmsg), g_gk_frame);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " seq=");
+        tp = pvp_append_uint(tmsg, tp, sizeof(tmsg), g_turn_seq);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " side=");
+        tp = pvp_append_int(tmsg, tp, sizeof(tmsg), side);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " cmd=");
+        tp = pvp_append_int(tmsg, tp, sizeof(tmsg), cmd_type);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " ldr=");
+        tp = pvp_append_int(tmsg, tp, sizeof(tmsg), leader_idx);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " tgt=");
+        tp = pvp_append_int(tmsg, tp, sizeof(tmsg), target_idx);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " act=");
+        tp = pvp_append_hex(tmsg, tp, sizeof(tmsg), act_val);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " rng=");
+        tp = pvp_append_uint(tmsg, tp, sizeof(tmsg), g_rng_calls);
+        tp = pvp_append_str(tmsg, tp, sizeof(tmsg), "\r\n");
+        g_log(tmsg);
+    }
     rec_emit_turn(side, cmd_type, leader_idx, target_idx);
 }
 
@@ -2102,6 +2812,29 @@ static void __fastcall detour_cmd_ui_dtor(void *ui, void *edx_unused) {
             rec_emit_turn(side, cmd_type, leader_idx, target_idx);
         } else if ((g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST) && side == g_local_side) {
             rec_emit_turn(side, cmd_type, leader_idx, target_idx);
+            if (g_log) {
+                char tmsg[192];
+                int tp = 0;
+                DWORD act_val = ((const DWORD *)0x00838B38u)[side & 1];
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), "PvP: LOCAL_TURN f=");
+                tp = pvp_append_int(tmsg, tp, sizeof(tmsg), g_gk_frame);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " seq=");
+                tp = pvp_append_uint(tmsg, tp, sizeof(tmsg), g_turn_seq);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " side=");
+                tp = pvp_append_int(tmsg, tp, sizeof(tmsg), side);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " cmd=");
+                tp = pvp_append_int(tmsg, tp, sizeof(tmsg), cmd_type);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " ldr=");
+                tp = pvp_append_int(tmsg, tp, sizeof(tmsg), leader_idx);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " tgt=");
+                tp = pvp_append_int(tmsg, tp, sizeof(tmsg), target_idx);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " act=");
+                tp = pvp_append_hex(tmsg, tp, sizeof(tmsg), act_val);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), " rng=");
+                tp = pvp_append_uint(tmsg, tp, sizeof(tmsg), g_rng_calls);
+                tp = pvp_append_str(tmsg, tp, sizeof(tmsg), "\r\n");
+                g_log(tmsg);
+            }
             if (g_gk_active) {
                 SbxGekkoInput in;
                 pvp_zero(&in, sizeof(in));
@@ -2154,6 +2887,9 @@ static int __cdecl detour_ex_gate2(void) {
         return 0;
     }
     if (g_pvp_mode == PVP_REPLAY) return 1;
+    /* Under GekkoNet lockstep, all EX triggers (both local and remote) are routed
+     * through SBX_IN_EX so both peers trigger on the exact same confirmed frame. */
+    if (g_gk_active) return 1;
     return (side == g_local_side) ? 0 : 1;
 }
 
@@ -2209,6 +2945,73 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
             int res = orig_upd(ex_win, NULL, delta);
             if (*((BYTE *)ex_win + 0x24) != 0 || *((BYTE *)ex_win + 0x25) == 0) {
                 if (g_rep_ex_pos < g_rep_ex_count) ++g_rep_ex_pos;
+                g_ex_active = FALSE;
+            }
+            return res;
+        }
+    }
+
+    /* Under GekkoNet UDP lockstep: real-time per-frame EX input routing!
+     * Neither peer pauses during the EX window; local EX presses are queued into
+     * GekkoNet as SBX_IN_EX and injected identically on BOTH peers on the exact
+     * same confirmed advance frame. */
+    if (g_gk_active && (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST)) {
+        BYTE triggered = *((BYTE *)ex_win + 0x24);
+        BYTE still_open = *((BYTE *)ex_win + 0x25);
+        if (g_gk_ex_fire_valid) {
+            DWORD fire_key = g_gk_ex_fire_key;
+            g_gk_ex_fire_valid = FALSE;
+            if (still_open && !triggered && fire_key != 0) {
+                int cur_fr = *(int *)((BYTE *)ex_win + 0x04);
+                *GLOB_EX_KEY = fire_key;
+                *GLOB_EX_TRIGGERED = 1;
+                g_injecting_remote_ex = TRUE;
+                rec_emit_ex(g_ex_side, fire_key, cur_fr);
+                if (g_log) {
+                    char emsg[128];
+                    int ep = 0;
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), "PvP: EX_FIRE f=");
+                    ep = pvp_append_int(emsg, ep, sizeof(emsg), g_gk_frame);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), " side=");
+                    ep = pvp_append_int(emsg, ep, sizeof(emsg), g_ex_side);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), " key=");
+                    ep = pvp_append_uint(emsg, ep, sizeof(emsg), fire_key);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), " ex_fr=");
+                    ep = pvp_append_int(emsg, ep, sizeof(emsg), cur_fr);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), "\r\n");
+                    g_log(emsg);
+                }
+                g_ex_active = FALSE;
+            }
+        } else if (g_ex_side == g_local_side && *GLOB_EX_TRIGGERED != 0 && still_open && !triggered) {
+            DWORD key = *GLOB_EX_KEY;
+            *GLOB_EX_TRIGGERED = 0;
+            if (key != 0) {
+                SbxGekkoInput in;
+                pvp_zero(&in, sizeof(in));
+                in.kind   = SBX_IN_EX;
+                in.seq    = g_ex_seq++;
+                in.ex_key = key;
+                gekko_enqueue_local(&in);
+                if (g_log) {
+                    char emsg[128];
+                    int ep = 0;
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), "PvP: EX_SEND f=");
+                    ep = pvp_append_int(emsg, ep, sizeof(emsg), g_gk_frame);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), " side=");
+                    ep = pvp_append_int(emsg, ep, sizeof(emsg), g_ex_side);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), " key=");
+                    ep = pvp_append_uint(emsg, ep, sizeof(emsg), key);
+                    ep = pvp_append_str(emsg, ep, sizeof(emsg), "\r\n");
+                    g_log(emsg);
+                }
+            }
+        } else {
+            *GLOB_EX_TRIGGERED = 0;
+        }
+        {
+            int res = orig_upd(ex_win, NULL, delta);
+            if (*((BYTE *)ex_win + 0x24) != 0 || *((BYTE *)ex_win + 0x25) == 0) {
                 g_ex_active = FALSE;
             }
             return res;
@@ -2341,15 +3144,258 @@ static BYTE __cdecl detour_stage_select_tick(int dt) {
     return ((BYTE (__cdecl *)(int))FN_STAGE_SELECT_TICK)(dt);
 }
 
+static void load_user32_helpers(void) {
+    HMODULE u32;
+    if (g_u32.loaded) return;
+    u32 = GetModuleHandleA("user32.dll");
+    if (!u32) u32 = LoadLibraryA("user32.dll");
+    if (!u32) return;
+    if (!g_get_async_key_state) {
+        g_get_async_key_state = (fn_get_async_key_state_t)(UINT_PTR)GetProcAddress(u32, "GetAsyncKeyState");
+    }
+    g_u32.GetForegroundWindow      = (fn_GetForegroundWindow_t)(UINT_PTR)GetProcAddress(u32, "GetForegroundWindow");
+    g_u32.GetWindowThreadProcessId = (fn_GetWindowThreadProcessId_t)(UINT_PTR)GetProcAddress(u32, "GetWindowThreadProcessId");
+    g_u32.GetCursorPos             = (fn_GetCursorPos_t)(UINT_PTR)GetProcAddress(u32, "GetCursorPos");
+    g_u32.ScreenToClient           = (fn_ScreenToClient_t)(UINT_PTR)GetProcAddress(u32, "ScreenToClient");
+    g_u32.GetClientRect            = (fn_GetClientRect_t)(UINT_PTR)GetProcAddress(u32, "GetClientRect");
+    g_u32.PostMessageA             = (fn_PostMessageA_t)(UINT_PTR)GetProcAddress(u32, "PostMessageA");
+    g_u32.loaded = TRUE;
+}
+
+static BOOL pm_key_down(int vk) {
+    if (!g_get_async_key_state) return FALSE;
+    return (g_get_async_key_state(vk) & 0x8000) != 0;
+}
+
+static void post_menu_open(int mode, int winner) {
+    load_user32_helpers();
+    g_last_battle_mode = mode;
+    g_post_menu_active = TRUE;
+    g_post_menu_frames = 0;
+    g_hud.visible = FALSE;
+    g_hud.post_menu_visible = TRUE;
+    g_hud.post_menu_mode = mode;
+    g_hud.post_menu_winner = winner;
+    g_hud.post_menu_sel = 0;
+    g_hud.post_rematch_waiting = FALSE;
+
+    g_pm_up_prev   = pm_key_down(VK_UP) || pm_key_down('W');
+    g_pm_down_prev = pm_key_down(VK_DOWN) || pm_key_down('S');
+    g_pm_ok_prev   = pm_key_down(VK_RETURN) || pm_key_down(VK_SPACE) || pm_key_down('Z');
+    g_pm_k1_prev   = pm_key_down('1');
+    g_pm_k2_prev   = pm_key_down('2');
+    g_pm_k3_prev   = pm_key_down('3');
+    g_pm_esc_prev  = pm_key_down(VK_ESCAPE);
+    g_pm_lmb_prev  = pm_key_down(VK_LBUTTON);
+}
+
+static void post_menu_execute(int choice, HWND fg_hwnd) {
+    if (choice == 0) {
+        /* Quick Rematch / Replay Again */
+        if (g_last_battle_mode == PVP_NET_HOST || g_last_battle_mode == PVP_NET_GUEST) {
+            if (!g_hud.post_rematch_waiting) {
+                g_hud.post_rematch_waiting = TRUE;
+                ipc_send_line("REMATCH_REQ");
+                if (g_log) g_log("PvP: requested online rematch from post-match overlay.\r\n");
+            }
+            return;
+        }
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
+        EnterCriticalSection(&g_lock);
+        g_cfg.mode = g_last_battle_mode;
+        g_armed = TRUE;
+        if (g_last_battle_mode != PVP_REPLAY) {
+            g_cfg.seed = (GetTickCount() ^ (g_winmain_frames * 2654435761u)) | 1u;
+        }
+        g_rep_turn_pos = 0;
+        g_rep_rumble_pos = 0;
+        g_rep_ex_pos = 0;
+        LeaveCriticalSection(&g_lock);
+        ipc_send_line("REMATCH_LOCAL");
+        if (g_log) g_log("PvP: quick rematch triggered from post-match overlay.\r\n");
+        launch_vscpu_battle_now();
+    } else if (choice == 1) {
+        /* Return to Title Screen */
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
+        if (g_log) g_log("PvP: returning to Title Screen from post-match overlay.\r\n");
+    } else if (choice == 2) {
+        /* Exit Game */
+        g_post_menu_active = FALSE;
+        g_hud.post_menu_visible = FALSE;
+        if (g_bgm_stop_ok && *GLOB_BGM_READY != 0) {
+            ((fn_bgm_stop_t)FN_BGM_STOP)();
+        }
+        ipc_send_line("EXIT_GAME");
+        if (g_log) g_log("PvP: exiting game from post-match overlay.\r\n");
+        if (fg_hwnd && g_u32.PostMessageA) {
+            g_u32.PostMessageA(fg_hwnd, WM_CLOSE, 0, 0);
+        } else {
+            ExitProcess(0);
+        }
+    }
+}
+
+static void post_menu_tick(void) {
+    HWND fg = NULL;
+    DWORD pid = 0;
+    BOOL focused = FALSE;
+    BOOL k_up, k_down, k_ok, k_1, k_2, k_3, k_esc, k_lmb;
+
+    ++g_post_menu_frames;
+    load_user32_helpers();
+
+    if (g_u32.GetForegroundWindow && g_u32.GetWindowThreadProcessId) {
+        fg = g_u32.GetForegroundWindow();
+        if (fg) {
+            g_u32.GetWindowThreadProcessId(fg, &pid);
+            focused = (pid == GetCurrentProcessId());
+        }
+    }
+
+    k_up   = focused && (pm_key_down(VK_UP) || pm_key_down('W'));
+    k_down = focused && (pm_key_down(VK_DOWN) || pm_key_down('S'));
+    k_ok   = focused && (pm_key_down(VK_RETURN) || pm_key_down(VK_SPACE) || pm_key_down('Z'));
+    k_1    = focused && pm_key_down('1');
+    k_2    = focused && pm_key_down('2');
+    k_3    = focused && pm_key_down('3');
+    k_esc  = focused && pm_key_down(VK_ESCAPE);
+    k_lmb  = focused && pm_key_down(VK_LBUTTON);
+
+    if (focused && g_post_menu_frames >= 18) {
+        /* Mouse hover + left-click hit test */
+        if (fg && g_u32.GetCursorPos && g_u32.ScreenToClient && g_u32.GetClientRect &&
+            g_hud.post_vp_w > 0 && g_hud.post_vp_h > 0) {
+            POINT pt;
+            RECT rc;
+            if (g_u32.GetCursorPos(&pt) && g_u32.ScreenToClient(fg, &pt) && g_u32.GetClientRect(fg, &rc)) {
+                int cw = rc.right - rc.left;
+                int ch = rc.bottom - rc.top;
+                if (cw > 0 && ch > 0) {
+                    int mx = (pt.x * g_hud.post_vp_w) / cw;
+                    int my = (pt.y * g_hud.post_vp_h) / ch;
+                    int i;
+                    for (i = 0; i < 3; ++i) {
+                        int bx = g_hud.post_btn_rect[i][0];
+                        int by = g_hud.post_btn_rect[i][1];
+                        int bw = g_hud.post_btn_rect[i][2];
+                        int bh = g_hud.post_btn_rect[i][3];
+                        if (bw > 0 && mx >= bx && mx < bx + bw && my >= by && my < by + bh) {
+                            g_hud.post_menu_sel = i;
+                            if (k_lmb && !g_pm_lmb_prev) {
+                                g_pm_lmb_prev = k_lmb;
+                                post_menu_execute(i, fg);
+                                return;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (k_up && !g_pm_up_prev) {
+            g_hud.post_menu_sel = (g_hud.post_menu_sel + 2) % 3;
+        } else if (k_down && !g_pm_down_prev) {
+            g_hud.post_menu_sel = (g_hud.post_menu_sel + 1) % 3;
+        } else if (k_1 && !g_pm_k1_prev) {
+            post_menu_execute(0, fg);
+        } else if (k_2 && !g_pm_k2_prev) {
+            post_menu_execute(1, fg);
+        } else if ((k_3 && !g_pm_k3_prev) || (k_esc && !g_pm_esc_prev)) {
+            post_menu_execute(2, fg);
+        } else if (k_ok && !g_pm_ok_prev) {
+            post_menu_execute(g_hud.post_menu_sel, fg);
+        }
+    }
+
+    g_pm_up_prev   = k_up;
+    g_pm_down_prev = k_down;
+    g_pm_ok_prev   = k_ok;
+    g_pm_k1_prev   = k_1;
+    g_pm_k2_prev   = k_2;
+    g_pm_k3_prev   = k_3;
+    g_pm_esc_prev  = k_esc;
+    g_pm_lmb_prev  = k_lmb;
+}
+
+/* Hook at 0x00461F57 (WinMain pause check 0x004056D0):
+ * Vanilla SBXtream pauses both the main loop (0x004056DC) AND the frame clock
+ * (WM_ACTIVATEAPP -> 0x00490970(1), which makes 0x00461FC3 skip Present()!)
+ * whenever bit 0 of GLOB_PAUSE_INACTIVE (0x007F79C0) is set.
+ * While PvP or 2-instance testing is active, keep bit 0 cleared and unpause the
+ * clock/anim engine so both windows render at 60fps and sync GekkoNet cleanly
+ * even when unfocused (while restoring the user's original bit when idle). */
+static int __cdecl detour_check_win_pause(HWND hwnd) {
+    BOOL keep_running = (g_allow_multi || g_armed || g_pvp_in_battle || g_pending_launch || g_post_menu_active);
+    if (keep_running) {
+        if (!g_pause_flag_saved) {
+            g_orig_pause_bit = (BYTE)(*GLOB_PAUSE_INACTIVE & 1u);
+            g_pause_flag_saved = TRUE;
+        }
+        *GLOB_PAUSE_INACTIVE = (BYTE)(*GLOB_PAUSE_INACTIVE & ~1u);
+        if (g_unpause_fns_ok && (*GLOB_WIN_WAS_PAUSED != 0 || *GLOB_CLOCK_PAUSED != 0)) {
+            ((void (__cdecl *)(int))FN_CLOCK_SET_PAUSED)(0);
+            ((void (__cdecl *)(int))FN_ENGINE_PAUSE_ANIM)(0);
+            *GLOB_WIN_WAS_PAUSED = 0;
+        }
+    } else if (g_pause_flag_saved) {
+        *GLOB_PAUSE_INACTIVE = (BYTE)((*GLOB_PAUSE_INACTIVE & ~1u) | g_orig_pause_bit);
+        g_pause_flag_saved = FALSE;
+    }
+    return ((fn_check_win_pause_t)FN_CHECK_WIN_PAUSE)(hwnd);
+}
+
 static DWORD __cdecl detour_winmain_tick(void) {
     if (!g_ipc_started) {
         g_ipc_started = TRUE;
         CreateThread(NULL, 0, ipc_server_thread, NULL, 0, NULL);
     }
     ++g_winmain_frames;
+
+    if (g_hud.bgm_toast_frames > 0) {
+        --g_hud.bgm_toast_frames;
+    }
+
+    /* Live BGM switch requested by Lobby (PLAY_BGM <key>) */
+    if (g_pending_bgm_switch && g_bgm_fns_ok && *GLOB_BGM_READY != 0) {
+        char req_key[MAX_BGM_KEY];
+        pvp_zero(req_key, sizeof(req_key));
+        EnterCriticalSection(&g_lock);
+        if (g_pending_bgm_switch) {
+            pvp_copy(req_key, g_pending_bgm_key, sizeof(req_key));
+            g_pending_bgm_switch = FALSE;
+        }
+        LeaveCriticalSection(&g_lock);
+        if (req_key[0]) {
+            bgm_switch_now(req_key, NULL);
+        }
+    }
+
+    /* Live in-game BGM cycling via F7 (Prev) / F8 (Next) */
+    if (g_bgm_fns_ok && g_winmain_frames >= 30 && *GLOB_BGM_READY != 0) {
+        if (!g_get_async_key_state) {
+            HMODULE u32 = GetModuleHandleA("user32.dll");
+            if (u32) g_get_async_key_state = (fn_get_async_key_state_t)(UINT_PTR)GetProcAddress(u32, "GetAsyncKeyState");
+        }
+        if (g_get_async_key_state) {
+            BOOL f7 = (g_get_async_key_state(VK_F7) & 0x8000) != 0;
+            BOOL f8 = (g_get_async_key_state(VK_F8) & 0x8000) != 0;
+            if (f7 && !g_f7_prev) bgm_cycle_step(-1);
+            if (f8 && !g_f8_prev) bgm_cycle_step(1);
+            g_f7_prev = f7;
+            g_f8_prev = f8;
+        }
+    }
+
+    if (g_post_menu_active) {
+        post_menu_tick();
+    }
+
     /* Once boot/D3D9 has presented (~15 frames), honor direct LAUNCH requests
      * from the PvP Lobby by jumping straight into battle (state 0x63)! */
-    if (g_pending_launch && g_winmain_frames >= 15 && *GLOB_MAIN_STATE != 0x63u) {
+    if (g_pending_launch && g_winmain_frames >= 15 && (*GLOB_MAIN_STATE != 0x63u || g_post_menu_active)) {
         BOOL do_launch = FALSE;
         EnterCriticalSection(&g_lock);
         if (g_pending_launch && g_armed && g_cfg.mode != PVP_OFF &&
@@ -2359,6 +3405,8 @@ static DWORD __cdecl detour_winmain_tick(void) {
         }
         LeaveCriticalSection(&g_lock);
         if (do_launch) {
+            g_post_menu_active = FALSE;
+            g_hud.post_menu_visible = FALSE;
             launch_vscpu_battle_now();
         }
     }
@@ -2371,9 +3419,20 @@ static BYTE __cdecl detour_is_battle_active(void) {
         CreateThread(NULL, 0, ipc_server_thread, NULL, 0, NULL);
     }
     if (g_pvp_in_battle && *GLOB_BATTLE_STATE == 0x14) {
+        int finished_mode = g_pvp_mode;
         g_pvp_in_battle = FALSE;
+        g_in_sim_step = FALSE;
         *GLOB_MANUAL_ENEMY = 0;
+        sync_battle_options_end();
         gekko_session_stop();
+        bgm_restore_after_battle();
+        if (finished_mode != PVP_OFF) {
+            post_menu_open(finished_mode, g_last_winner);
+            return 1;
+        }
+    }
+    if (g_post_menu_active) {
+        return 1;
     }
     return ((fn_is_btl_active_t)FN_IS_BTL_ACTIVE)();
 }
@@ -2384,6 +3443,7 @@ static void notify_battle_end(int winner) {
     int pos = 0;
     if (g_battle_end_sent) return;
     g_battle_end_sent = TRUE;
+    g_last_winner = winner;
     pos = pvp_append_str(buf, pos, sizeof(buf), "BATTLE_END ");
     pos = pvp_append_int(buf, pos, sizeof(buf), winner);
     pos = pvp_append_str(buf, pos, sizeof(buf), " ");
@@ -2399,6 +3459,11 @@ static void notify_battle_end(int winner) {
 
 static DWORD __cdecl detour_battle_update(int dt) {
     DWORD st = *GLOB_BATTLE_STATE;
+
+    /* Hold battle frame cleanly while Post-Match Menu (Quick Rematch / Title / Exit) is open */
+    if (g_post_menu_active) {
+        return 0;
+    }
 
     /* Deterministic 1-frame step across Hotseat, Netplay, and Replay so local
      * recordings play back frame-accurately in-engine (leave VS CPU at native dt). */
@@ -2424,6 +3489,7 @@ static DWORD __cdecl detour_battle_update(int dt) {
     if (g_pvp_in_battle && g_pvp_mode == PVP_REPLAY) {
         if (st == 0x0A) {
             int side = ((fn_get_active_side_t)FN_GET_ACTIVE_SIDE)();
+            g_in_sim_step = TRUE;
             if (g_rep_turn_pos < g_rep_turn_count) {
                 RepTurn rt = g_rep_turns[g_rep_turn_pos++];
                 g_hud.replay_turn = g_rep_turn_pos;
@@ -2431,6 +3497,7 @@ static DWORD __cdecl detour_battle_update(int dt) {
             } else {
                 commit_remote_turn(side, 3, 0, 0); /* end of recorded turns -> Guard */
             }
+            g_in_sim_step = FALSE;
             return 0;
         }
         if (st == 0x0B) {
@@ -2440,7 +3507,9 @@ static DWORD __cdecl detour_battle_update(int dt) {
                 p2 = g_rep_rumbles[g_rep_rumble_pos].p2_leader;
                 ++g_rep_rumble_pos;
             }
+            g_in_sim_step = TRUE;
             commit_rumble_picks(p1, p2);
+            g_in_sim_step = FALSE;
             return 0;
         }
     }
@@ -2448,16 +3517,73 @@ static DWORD __cdecl detour_battle_update(int dt) {
     if (g_pvp_in_battle && (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST)) {
         BOOL gk_adv = TRUE;
 
-        /* Step GekkoNet UDP lockstep session every tick */
+        /* Lockstep deterministic 1-frame step (dt=0 -> dt+1 = 1 frame) */
+        dt = 0;
+
+        /* Phase A: Pre-battle asset loading (BattleState 0x00..0x04).
+         * Background disk loader thread [0x0083C118] finishes at different
+         * frame counts on each PC, so run loading locally (suppressing click
+         * skips and keeping g_in_sim_step=FALSE) until BattleState reaches
+         * >= 0x05, then handshake GekkoNet at that synchronized barrier! */
+        if (st < 0x05u) {
+            *GLOB_EX_TRIGGERED = 0;
+            *GLOB_BTL_CLICK_SKIP = 0;
+            g_in_sim_step = FALSE;
+            return ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
+        }
+
+        if (g_gk_deferred_start) {
+            g_gk_deferred_start = FALSE;
+            g_load_rng_seeded = FALSE;
+            g_rng_state = g_cfg.seed ? g_cfg.seed : 0x1337C0DEu;
+            g_rng_calls = 0;
+            g_rng_seeded = TRUE;
+            if (g_log) {
+                char bmsg[128];
+                int bp = 0;
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), "PvP: post-load barrier st=");
+                bp = pvp_append_uint(bmsg, bp, sizeof(bmsg), st);
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), " load_rng=");
+                bp = pvp_append_uint(bmsg, bp, sizeof(bmsg), g_load_rng_calls);
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), "\r\n");
+                g_log(bmsg);
+            }
+            gekko_session_start();
+            return 0;
+        }
+
+        /* Phase B: Step GekkoNet UDP lockstep session every tick */
         if (g_gk_active) {
             gk_adv = gekko_step_frame();
             if (!g_gk_started && !g_net_aborted) {
-                return 0; /* hold battle cleanly while GekkoNet UDP handshakes */
+                return 0; /* hold at BattleState 0x05/0x06 while GekkoNet handshakes */
+            }
+            if (g_log && st != g_trace_prev_st && g_trace_st_count < 60) {
+                char smsg[160];
+                int sp = 0;
+                g_trace_prev_st = st;
+                ++g_trace_st_count;
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), "PvP: ST f=");
+                sp = pvp_append_int(smsg, sp, sizeof(smsg), g_gk_frame);
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), " st=");
+                sp = pvp_append_uint(smsg, sp, sizeof(smsg), st);
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), " act0=");
+                sp = pvp_append_hex(smsg, sp, sizeof(smsg), ((const DWORD *)0x00838B38u)[0]);
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), " act1=");
+                sp = pvp_append_hex(smsg, sp, sizeof(smsg), ((const DWORD *)0x00838B38u)[1]);
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), " rng=");
+                sp = pvp_append_uint(smsg, sp, sizeof(smsg), g_rng_calls);
+                sp = pvp_append_str(smsg, sp, sizeof(smsg), "\r\n");
+                g_log(smsg);
             }
         }
 
-        /* Lockstep deterministic 1-frame step (dt=0 -> dt+1 = 1 frame) */
-        dt = 0;
+        /* Suppress local click/button skip during READY...GO! (State 0x06) so
+         * focusing a window never triggers an unsynced Start Bonus minigame. */
+        if (st == 0x06u) {
+            *GLOB_EX_TRIGGERED = 0;
+            *GLOB_BTL_CLICK_SKIP = 0;
+        }
 
         /* State 0x0A: Command Selection */
         if (st == 0x0A) {
@@ -2466,6 +3592,13 @@ static DWORD __cdecl detour_battle_update(int dt) {
                 BOOL have = FALSE;
                 NetTurnPkt pkt;
                 pvp_zero(&pkt, sizeof(pkt));
+
+                /* Tick visual BattleAnim queue (e.g. GO fade-out) on confirmed frames
+                 * identically to the active player so GO never freezes on screen. */
+                if ((!g_gk_active || gk_adv) && g_btl_anim_tick_ok) {
+                    g_in_sim_step = FALSE;
+                    ((void (__cdecl *)(int))FN_BTL_ANIM_TICK)(dt);
+                }
 
                 if (!g_gk_active && !g_wait_turn_sent) {
                     char buf[128];
@@ -2489,12 +3622,16 @@ static DWORD __cdecl detour_battle_update(int dt) {
                 LeaveCriticalSection(&g_lock);
 
                 if (have) {
+                    g_in_sim_step = TRUE;
                     commit_remote_turn(side, pkt.cmd, pkt.leader_idx, pkt.target_idx);
+                    g_in_sim_step = FALSE;
                     g_wait_turn_sent = FALSE;
                     ++g_turn_seq;
                 } else if (g_net_aborted) {
                     /* Fallback cleanly to Guard so game does not hang */
+                    g_in_sim_step = TRUE;
                     commit_remote_turn(side, 3, 0, 0);
+                    g_in_sim_step = FALSE;
                     g_wait_turn_sent = FALSE;
                     ++g_turn_seq;
                 }
@@ -2506,10 +3643,14 @@ static DWORD __cdecl detour_battle_update(int dt) {
 
         /* State 0x0B: Secret Simultaneous Rumble Leader Select */
         if (st == 0x0B) {
+            if (g_gk_active && !g_net_aborted && !gk_adv) {
+                return 0;
+            }
             if (g_rumble_phase == 0) {
                 void *ui = *GLOB_CMD_UI;
                 /* Suppress the built-in sequential state 7->8 transition while local picks */
                 *GLOB_MANUAL_ENEMY = 0;
+                g_in_sim_step = FALSE;
 
                 if (ui == NULL) {
                     DWORD r = ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
@@ -2520,70 +3661,103 @@ static DWORD __cdecl detour_battle_update(int dt) {
                         ((fn_cmd_ui_set_state_t)FN_CMD_UI_SET_STATE)(ui, NULL, 8);
                         g_guest_rumble_switched = TRUE;
                     }
-                    return r;
-                }
-
-                /* Let local player operate their own Leader Select UI */
-                {
-                    int cur_st = ((fn_cmd_ui_get_state_t)FN_CMD_UI_GET_STATE)(ui, NULL);
-                    if (cur_st != 0) {
-                        DWORD r = ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
-                        ui = *GLOB_CMD_UI;
-                        if (ui && ((fn_cmd_ui_get_state_t)FN_CMD_UI_GET_STATE)(ui, NULL) == 0) {
-                            /* Local pick finished! Capture before battle engine commits */
-                            g_local_rumble_pick = (g_local_side == 0)
-                                ? *(int *)((BYTE *)ui + 0x4E8)
-                                : *(int *)((BYTE *)ui + 0x4EC);
-                            ((fn_cmd_ui_dtor_t)FN_CMD_UI_DTOR)(ui, NULL);
-                            ((fn_op_delete_t)FN_OP_DELETE)(ui);
-                            *GLOB_CMD_UI = NULL;
-
-                            if (g_gk_active) {
-                                SbxGekkoInput in;
-                                pvp_zero(&in, sizeof(in));
-                                in.kind       = SBX_IN_RUMBLE;
-                                in.leader_idx = (INT8)g_local_rumble_pick;
-                                in.seq        = g_rumble_seq;
-                                gekko_enqueue_local(&in);
-                            } else {
-                                char buf[128];
-                                int pos = 0;
-                                pos = pvp_append_str(buf, pos, sizeof(buf), "LOCAL_RUMBLE ");
-                                pos = pvp_append_uint(buf, pos, sizeof(buf), g_rumble_seq);
-                                pos = pvp_append_str(buf, pos, sizeof(buf), " ");
-                                pos = pvp_append_int(buf, pos, sizeof(buf), g_local_side);
-                                pos = pvp_append_str(buf, pos, sizeof(buf), " ");
-                                pos = pvp_append_int(buf, pos, sizeof(buf), g_local_rumble_pick);
-                                pos = pvp_append_str(buf, pos, sizeof(buf), " ");
-                                pos = pvp_append_hex(buf, pos, sizeof(buf), compute_state_hash());
-                                ipc_send_line(buf);
-                            }
-
-                            g_rumble_phase = 1;
-                            g_guest_rumble_switched = FALSE;
-                        }
+                    if (!ui || ((fn_cmd_ui_get_state_t)FN_CMD_UI_GET_STATE)(ui, NULL) != 0) {
                         return r;
                     }
+                    /* Fall through if single-unit side auto-picked (state == 0 immediately) */
+                } else if (g_cmd_ui_fns_ok) {
+                    /* Drive CommandUI directly (matches 0x004C67D4..0x004C67E9) WITHOUT
+                     * letting FN_BTL_UPDATE fall through 0x004C6801 and commit Rumble
+                     * prematurely before both peers' SBX_IN_RUMBLE arrive! */
+                    if (g_btl_anim_tick_ok) {
+                        ((void (__cdecl *)(int))FN_BTL_ANIM_TICK)(dt);
+                    }
+                    if (*GLOB_BTL_CLICK_SKIP != 0) {
+                        ((fn_cmd_ui_on_click_t)FN_CMD_UI_ON_CLICK)(ui, NULL);
+                        *GLOB_BTL_CLICK_SKIP = 0;
+                    }
+                    ((fn_cmd_ui_update_t)FN_CMD_UI_UPDATE)(ui, NULL, dt);
+                    *GLOB_EX_TRIGGERED = 0;
+                    ui = *GLOB_CMD_UI;
+                }
+
+                if (ui && ((fn_cmd_ui_get_state_t)FN_CMD_UI_GET_STATE)(ui, NULL) == 0) {
+                    /* Local pick finished! Capture and hold until BOTH picks are confirmed */
+                    g_local_rumble_pick = (g_local_side == 0)
+                        ? *(int *)((BYTE *)ui + 0x4E8)
+                        : *(int *)((BYTE *)ui + 0x4EC);
+                    ((fn_cmd_ui_dtor_t)FN_CMD_UI_DTOR)(ui, NULL);
+                    ((fn_op_delete_t)FN_OP_DELETE)(ui);
+                    *GLOB_CMD_UI = NULL;
+
+                    if (g_log) {
+                        char rmsg[128];
+                        int rp = 0;
+                        rp = pvp_append_str(rmsg, rp, sizeof(rmsg), "PvP: LOCAL_RUMBLE f=");
+                        rp = pvp_append_int(rmsg, rp, sizeof(rmsg), g_gk_frame);
+                        rp = pvp_append_str(rmsg, rp, sizeof(rmsg), " seq=");
+                        rp = pvp_append_uint(rmsg, rp, sizeof(rmsg), g_rumble_seq);
+                        rp = pvp_append_str(rmsg, rp, sizeof(rmsg), " pick=");
+                        rp = pvp_append_int(rmsg, rp, sizeof(rmsg), g_local_rumble_pick);
+                        rp = pvp_append_str(rmsg, rp, sizeof(rmsg), "\r\n");
+                        g_log(rmsg);
+                    }
+
+                    if (g_gk_active) {
+                        SbxGekkoInput in;
+                        pvp_zero(&in, sizeof(in));
+                        in.kind       = SBX_IN_RUMBLE;
+                        in.leader_idx = (INT8)g_local_rumble_pick;
+                        in.seq        = g_rumble_seq;
+                        gekko_enqueue_local(&in);
+                        g_gk_hold_local_rumble = TRUE;
+                    } else {
+                        char buf[128];
+                        int pos = 0;
+                        pos = pvp_append_str(buf, pos, sizeof(buf), "LOCAL_RUMBLE ");
+                        pos = pvp_append_uint(buf, pos, sizeof(buf), g_rumble_seq);
+                        pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+                        pos = pvp_append_int(buf, pos, sizeof(buf), g_local_side);
+                        pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+                        pos = pvp_append_int(buf, pos, sizeof(buf), g_local_rumble_pick);
+                        pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+                        pos = pvp_append_hex(buf, pos, sizeof(buf), compute_state_hash());
+                        ipc_send_line(buf);
+                    }
+
+                    g_rumble_phase = 1;
+                    g_guest_rumble_switched = FALSE;
                 }
                 return 0;
             } else {
-                /* Phase 1: waiting for remote player's secret Rumble pick */
+                /* Phase 1: waiting for BOTH local & remote Rumble picks to be confirmed */
                 BOOL have = FALSE;
                 int remote_pick = 0;
+
+                if (g_btl_anim_tick_ok) {
+                    g_in_sim_step = FALSE;
+                    ((void (__cdecl *)(int))FN_BTL_ANIM_TICK)(dt);
+                }
+
                 EnterCriticalSection(&g_lock);
                 if (g_net_rumble.valid && g_net_rumble.seq == g_rumble_seq) {
                     remote_pick = g_net_rumble.leader_idx;
-                    g_net_rumble.valid = FALSE;
                     have = TRUE;
                 }
                 LeaveCriticalSection(&g_lock);
 
-                if (have || g_net_aborted) {
+                if ((have && (!g_gk_active || !g_gk_hold_local_rumble)) || g_net_aborted) {
                     int p1_pick = (g_local_side == 0) ? g_local_rumble_pick : remote_pick;
                     int p2_pick = (g_local_side == 1) ? g_local_rumble_pick : remote_pick;
+                    EnterCriticalSection(&g_lock);
+                    g_net_rumble.valid = FALSE;
+                    LeaveCriticalSection(&g_lock);
                     *GLOB_MANUAL_ENEMY = 1;
+                    g_in_sim_step = TRUE;
                     commit_rumble_picks(p1_pick, p2_pick);
+                    g_in_sim_step = FALSE;
                     g_rumble_phase = 0;
+                    g_gk_hold_local_rumble = FALSE;
                     ++g_rumble_seq;
                 }
                 return 0;
@@ -2592,26 +3766,62 @@ static DWORD __cdecl detour_battle_update(int dt) {
 
         /* Non-menu frames under GekkoNet: hold until confirmed advance + local turn delay match */
         if (g_gk_active && !g_net_aborted) {
+            if (g_gk_release_skip_tick) {
+                g_gk_release_skip_tick = FALSE;
+                return 0;
+            }
             if (g_gk_hold_local_turn || !gk_adv) {
                 return 0;
             }
         }
     }
 
-    /* Report battle outcomes (for both Local Hotseat and Networked PvP) */
-    if (g_pvp_in_battle) {
-        if (st == 0x0F) notify_battle_end(0);      /* Side 0 (Host/P1) wins */
-        else if (st == 0x10) notify_battle_end(1); /* Side 1 (Guest/P2) wins */
-        else if (st == 0x11) notify_battle_end(2); /* Draw / Time-up */
+    /* Suppress click-skip during intro/READY..GO in Replay too for frame accuracy */
+    if (g_pvp_in_battle && g_pvp_mode == PVP_REPLAY && (st < 0x05u || st == 0x06u)) {
+        *GLOB_EX_TRIGGERED = 0;
+        *GLOB_BTL_CLICK_SKIP = 0;
     }
 
-    return ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
+    /* Report battle outcomes & show 2P Victory/Result/Ranking when Side 1 wins in PvP */
+    if (g_pvp_in_battle) {
+        if (st == 0x0F && !g_p2_win_result) {
+            notify_battle_end(0); /* Side 0 (Host/P1) wins */
+            if (g_gk_active) gekko_session_stop();
+        } else if (st == 0x10) {
+            notify_battle_end(1); /* Side 1 (Guest/P2) wins */
+            if (g_gk_active) gekko_session_stop();
+            if (g_pvp_mode != PVP_OFF && g_pvp_mode != PVP_VS_CPU) {
+                /* Redirect 2P win from vanilla Defeat (0x10) to Result & Ranking (0x0F)
+                 * with Side 1's stats injected by detour_result_screen_init(). */
+                g_p2_win_result = TRUE;
+                ((fn_btl_clear_queue_t)FN_BTL_CLEAR_QUEUE)();
+                *GLOB_BATTLE_STATE = 0x0Fu;
+                return 0;
+            }
+        } else if (st == 0x11) {
+            notify_battle_end(2); /* Draw / Time-up */
+            if (g_gk_active) gekko_session_stop();
+        }
+    }
+
+    /* Isolate deterministic battle simulation RNG from cosmetic RenderFrame /
+     * BattleEffectTick / BattleCommandUI RNG! */
+    {
+        DWORD res;
+        BOOL use_det_rng = (g_pvp_in_battle && g_pvp_mode != PVP_OFF &&
+                            st >= 0x05u && st != 0x0Au && st != 0x0Bu);
+        g_in_sim_step = use_det_rng;
+        res = ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
+        g_in_sim_step = FALSE;
+        return res;
+    }
 }
 
 /* ---------- Installation (Signature-Verified) ---------- */
 
 BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char *, DWORD)) {
     static const BYTE sig_mutex_jne[8]   = { 0x3D, 0xB7, 0x00, 0x00, 0x00, 0x75, 0x23, 0x6A };
+    static const BYTE sig_win_pause[5]   = { 0xE8, 0x74, 0x37, 0xFA, 0xFF };
     static const BYTE sig_winmain_tick[5]= { 0xE8, 0x9A, 0xE9, 0x02, 0x00 };
     static const BYTE sig_rng_mod[7]     = { 0x56, 0xFF, 0x15, 0x50, 0x13, 0x52, 0x00 };
     static const BYTE sig_direct_rand[5] = { 0xE8, 0x7E, 0x43, 0x06, 0x00 };
@@ -2626,8 +3836,20 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     static const BYTE sig_ex_upd[5]      = { 0xE8, 0x60, 0x82, 0xFD, 0xFF };
     static const BYTE sig_ex_gate2[5]    = { 0xE8, 0x1E, 0x59, 0x01, 0x00 };
     static const BYTE sig_unit_load_t[5] = { 0xE8, 0x0C, 0x29, 0x02, 0x00 };
+    static const BYTE sig_bg_art_crt[5]  = { 0xE8, 0x8D, 0x3F, 0xFF, 0xFF };
+    static const BYTE sig_bg_lay_ld[5]   = { 0xE8, 0x8B, 0x42, 0xFF, 0xFF };
+    static const BYTE sig_bg_lay_tk[5]   = { 0xE8, 0xFD, 0x3C, 0xFF, 0xFF };
+    static const BYTE sig_load_scr[5]    = { 0xE8, 0x35, 0xCF, 0xFD, 0xFF };
+    static const BYTE sig_res_init[5]    = { 0xE8, 0x32, 0x20, 0x00, 0x00 };
     static const BYTE sig_tgt_sel_ini[5] = { 0xE8, 0x45, 0xE7, 0xFF, 0xFF };
     static const BYTE sig_endscene_hk[5] = { 0xE8, 0xAB, 0x0E, 0xFE, 0xFF };
+    static const BYTE sig_bgm_fn[8]      = { 0xA1, 0x0C, 0xE1, 0x7E, 0x00, 0x85, 0xC0, 0x74 };
+    static const BYTE sig_bgm_name_fn[8] = { 0x8B, 0x44, 0x24, 0x04, 0x85, 0xC0, 0x7F, 0x03 };
+    static const BYTE sig_clock_pause[8] = { 0x80, 0x7C, 0x24, 0x04, 0x00, 0x74, 0x1C, 0x80 };
+    static const BYTE sig_anim_pause[8]  = { 0x56, 0x8B, 0x35, 0x94, 0x6E, 0x6B, 0x00, 0x85 };
+    static const BYTE sig_btl_anim_tk[8] = { 0x51, 0xA1, 0xA0, 0x20, 0x84, 0x00, 0x53, 0x33 };
+    static const BYTE sig_cmd_onclick[8] = { 0x53, 0x56, 0x8B, 0xF1, 0x8B, 0x96, 0xDC, 0x04 };
+    static const BYTE sig_cmd_update[8]  = { 0x83, 0xEC, 0x38, 0x53, 0x55, 0x8B, 0x6C, 0x24 };
 
     char env_buf[32];
     DWORD env_len;
@@ -2658,6 +3880,7 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     if (GetEnvironmentVariableA("SBX_PVP_MULTI", env_buf, sizeof(env_buf)) > 0) {
         allow_multi = TRUE;
     }
+    g_allow_multi = allow_multi;
 
     /* Optional single-instance mutex bypass for 2-instance local testing:
      * 0x461b66: 75 23 (jne 0x461b8b) -> EB 62 (jmp 0x461bca), skipping both
@@ -2669,7 +3892,8 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     }
 
     /* Verify all battle hook signatures before patching */
-    if (!pvp_match_bytes((const BYTE *)ADDR_WINMAIN_TICK, sig_winmain_tick, sizeof(sig_winmain_tick)) ||
+    if (!pvp_match_bytes((const BYTE *)ADDR_WINMAIN_PAUSE, sig_win_pause, sizeof(sig_win_pause)) ||
+        !pvp_match_bytes((const BYTE *)ADDR_WINMAIN_TICK, sig_winmain_tick, sizeof(sig_winmain_tick)) ||
         !pvp_match_bytes((const BYTE *)ADDR_RNG_MOD, sig_rng_mod, sizeof(sig_rng_mod)) ||
         !pvp_match_bytes((const BYTE *)ADDR_DIRECT_RAND_CALL, sig_direct_rand, sizeof(sig_direct_rand)) ||
         !pvp_match_bytes((const BYTE *)ADDR_MAIN_IS_BTL_CALL, sig_is_btl, sizeof(sig_is_btl)) ||
@@ -2692,6 +3916,7 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     g_orig_rng_mod = (fn_rng_mod_t)(UINT_PTR)pvp_hook_fn((BYTE *)ADDR_RNG_MOD, (void *)(UINT_PTR)detour_rng_mod, 7);
     if (!g_orig_rng_mod) return FALSE;
 
+    if (!pvp_patch_rel32_call((BYTE *)ADDR_WINMAIN_PAUSE, (void *)(UINT_PTR)detour_check_win_pause)) return FALSE;
     if (!pvp_patch_rel32_call((BYTE *)ADDR_WINMAIN_TICK, (void *)(UINT_PTR)detour_winmain_tick)) return FALSE;
     if (!pvp_patch_rel32_call((BYTE *)ADDR_DIRECT_RAND_CALL, (void *)(UINT_PTR)detour_battle_rand)) return FALSE;
     if (!pvp_patch_rel32_call((BYTE *)ADDR_MAIN_IS_BTL_CALL, (void *)(UINT_PTR)detour_is_battle_active)) return FALSE;
@@ -2707,6 +3932,43 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     if (!pvp_patch_rel32_call((BYTE *)ADDR_UNIT_LOAD_TGT, (void *)(UINT_PTR)detour_unit_load_target_tex)) return FALSE;
     if (!pvp_patch_rel32_call((BYTE *)ADDR_TGT_SEL_INIT, (void *)(UINT_PTR)detour_tgt_sel_init)) return FALSE;
     if (!pvp_patch_rel32_call((BYTE *)ADDR_ENDSCENE_HOOK, (void *)(UINT_PTR)detour_endscene_hud)) return FALSE;
+
+    if (pvp_match_bytes((const BYTE *)FN_CLOCK_SET_PAUSED, sig_clock_pause, sizeof(sig_clock_pause)) &&
+        pvp_match_bytes((const BYTE *)FN_ENGINE_PAUSE_ANIM, sig_anim_pause, sizeof(sig_anim_pause))) {
+        g_unpause_fns_ok = TRUE;
+    }
+    if (pvp_match_bytes((const BYTE *)FN_BTL_ANIM_TICK, sig_btl_anim_tk, sizeof(sig_btl_anim_tk))) {
+        g_btl_anim_tick_ok = TRUE;
+    }
+    if (pvp_match_bytes((const BYTE *)FN_CMD_UI_ON_CLICK, sig_cmd_onclick, sizeof(sig_cmd_onclick)) &&
+        pvp_match_bytes((const BYTE *)FN_CMD_UI_UPDATE, sig_cmd_update, sizeof(sig_cmd_update))) {
+        g_cmd_ui_fns_ok = TRUE;
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_LOAD_SCREEN_CALL, sig_load_scr, sizeof(sig_load_scr))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_LOAD_SCREEN_CALL, (void *)(UINT_PTR)detour_load_screen_init);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_BG_ART_CREATE, sig_bg_art_crt, sizeof(sig_bg_art_crt)) &&
+        pvp_match_bytes((const BYTE *)ADDR_BG_LAYOUT_LOAD, sig_bg_lay_ld, sizeof(sig_bg_lay_ld)) &&
+        pvp_match_bytes((const BYTE *)ADDR_BG_LAYOUT_TICK, sig_bg_lay_tk, sizeof(sig_bg_lay_tk))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_BG_ART_CREATE, (void *)(UINT_PTR)detour_bg_art_create);
+        pvp_patch_rel32_call((BYTE *)ADDR_BG_LAYOUT_LOAD, (void *)(UINT_PTR)detour_bg_layout);
+        pvp_patch_rel32_call((BYTE *)ADDR_BG_LAYOUT_TICK, (void *)(UINT_PTR)detour_bg_layout);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_RESULT_INIT_CALL, sig_res_init, sizeof(sig_res_init))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_RESULT_INIT_CALL, (void *)(UINT_PTR)detour_result_screen_init);
+    }
+
+    if (pvp_match_bytes((const BYTE *)FN_BGM_LOAD, sig_bgm_fn, sizeof(sig_bgm_fn)) &&
+        pvp_match_bytes((const BYTE *)FN_BGM_START, sig_bgm_fn, sizeof(sig_bgm_fn))) {
+        g_bgm_fns_ok = TRUE;
+        if (pvp_match_bytes((const BYTE *)FN_BGM_STOP, sig_bgm_fn, sizeof(sig_bgm_fn))) {
+            g_bgm_stop_ok = TRUE;
+        }
+        if (pvp_match_bytes((const BYTE *)FN_GET_BGM_NAME_BY_ID, sig_bgm_name_fn, sizeof(sig_bgm_name_fn))) {
+            g_bgm_name_fn_ok = TRUE;
+        }
+        if (g_log) g_log("PvP: BGM live switcher & F7/F8 custom BGM cycling enabled.\r\n");
+    }
 
     if (g_log) g_log("PvP: all 17 battle/rules/GekkoNet/UI/HUD hooks installed cleanly.\r\n");
     return TRUE;
