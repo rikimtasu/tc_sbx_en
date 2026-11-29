@@ -85,6 +85,8 @@ type LobbySession struct {
 	peerConn      net.Conn
 	peerConnected bool
 	listenAddr    string
+	listenTCPPort int
+	editionLabel  string
 
 	rules       CustomRules
 	localTeam   []int // In Hotseat: P1; in Host: P1; in Guest: P2
@@ -119,20 +121,33 @@ type LobbySession struct {
 	pendingGekkoPort  int
 	pendingGekkoPeer  string
 	pendingGekkoDelay int
+	pendingReplay     *ReplayFile
+
+	// Local Replay recording
+	autoRecord     bool
+	replaysDir     string
+	activeRec      *ReplayFile
+	lastSavedRep   string
 
 	// State hash map by turn seq for desync detection
 	localHashes  map[uint32]string
 	remoteHashes map[uint32]string
 
-	logs     []LogEntry
-	ipc      *GameIPC
-	onChange func()
+	logs      []LogEntry
+	ipc       *GameIPC
+	discovery *LanDiscovery
+	onChange  func()
 }
 
 func NewLobbySession(ipcPort int, onChange func()) *LobbySession {
+	return NewLobbySessionWithDiscovery(ipcPort, DefaultDiscoveryPort, onChange)
+}
+
+func NewLobbySessionWithDiscovery(ipcPort, discoveryPort int, onChange func()) *LobbySession {
 	s := &LobbySession{
 		role:         RoleHotseat,
 		playerName:   "Player 1",
+		editionLabel: "v1.19",
 		rules:        DefaultStandardRules(),
 		localTeam:    []int{1, 2, 3, 4, 28},   // Nanaka, Lolotte, Misa, Ria, Synn (cost 15)
 		hotseatP2:    []int{15, 24, 17, 19, 25}, // Feena, Rin, Yui, Temari, Sakuyahime (cost 15)
@@ -140,13 +155,146 @@ func NewLobbySession(ipcPort int, onChange func()) *LobbySession {
 		localUDPPort: 27850,
 		inputDelay:   2,
 		netStats:     NetStats{DelayFrames: 2},
+		autoRecord:   true,
+		replaysDir:   DefaultReplaysDir(),
 		localHashes:  make(map[uint32]string),
 		remoteHashes: make(map[uint32]string),
 		onChange:     onChange,
 	}
 	s.ipc = NewGameIPC(ipcPort, s.handleGameEvent)
 	s.ipc.Start()
+	if discoveryPort > 0 {
+		s.discovery = NewLanDiscovery(discoveryPort, s.notify)
+		s.discovery.Start()
+	}
 	return s
+}
+
+func (s *LobbySession) SetEditionLabel(ed string) {
+	s.mu.Lock()
+	if ed == "" {
+		ed = "v1.19"
+	}
+	s.editionLabel = ed
+	s.refreshDiscoveryBeaconLocked()
+	s.mu.Unlock()
+}
+
+func (s *LobbySession) DiscoveredRooms() []DiscoveredRoom {
+	if s.discovery == nil {
+		return nil
+	}
+	return s.discovery.Rooms()
+}
+
+func (s *LobbySession) SetReplaysDir(dir string) {
+	s.mu.Lock()
+	s.replaysDir = dir
+	s.mu.Unlock()
+}
+
+func (s *LobbySession) SetAutoRecord(enabled bool) {
+	s.mu.Lock()
+	s.autoRecord = enabled
+	s.mu.Unlock()
+	s.notify()
+}
+
+func (s *LobbySession) startRecordingLocked(modeLabel, p1Name, p2Name string, seed uint32, rules CustomRules, p1, p2 []int) {
+	if !s.autoRecord {
+		s.activeRec = nil
+		return
+	}
+	s.activeRec = &ReplayFile{
+		Version:    ReplayFormatVersion,
+		RecordedAt: time.Now().Format(time.RFC3339),
+		Mode:       modeLabel,
+		P1Name:     p1Name,
+		P2Name:     p2Name,
+		Seed:       seed,
+		Rules:      rules,
+		P1Roster:   append([]int(nil), p1...),
+		P2Roster:   append([]int(nil), p2...),
+		Winner:     -1,
+	}
+}
+
+func (s *LobbySession) SaveCurrentReplay() (string, error) {
+	s.mu.Lock()
+	rec := s.activeRec
+	dir := s.replaysDir
+	if rec == nil || (len(rec.Turns) == 0 && len(rec.Rumbles) == 0) {
+		s.mu.Unlock()
+		return "", fmt.Errorf("no recorded turns to save yet")
+	}
+	cp := *rec
+	cp.Turns = append([]ReplayTurn(nil), rec.Turns...)
+	cp.Rumbles = append([]ReplayRumble(nil), rec.Rumbles...)
+	cp.ExEvents = append([]ReplayEx(nil), rec.ExEvents...)
+	s.mu.Unlock()
+
+	path, err := SaveReplayFile(dir, &cp)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.lastSavedRep = path
+	s.addLogLocked("info", "Saved replay (%d turns, %d rumbles, %d EX): %s", len(cp.Turns), len(cp.Rumbles), len(cp.ExEvents), path)
+	s.mu.Unlock()
+	s.notify()
+	return path, nil
+}
+
+// PlayReplay arms SBXtream.exe in Replay Playback mode (mode=4) with the exact
+// recorded seed, custom rules, rosters, and turn/rumble/EX timeline, then jumps
+// straight into battle! Works both when SBXtream.exe is open and on fresh boot.
+func (s *LobbySession) PlayReplay(rep *ReplayFile) error {
+	if rep == nil {
+		return fmt.Errorf("nil replay")
+	}
+	s.DisconnectPeer()
+	s.mu.Lock()
+	s.role = RoleHotseat
+	s.inMatch = true
+	s.activeRec = nil // do not re-record while watching a replay
+	s.setPendingLocked(PvpModeReplay, rep.Seed, rep.Rules, rep.P1Roster, rep.P2Roster, true, 0, "", 0)
+	s.pendingReplay = rep
+	s.addLogLocked("info", "Launching Replay: %s vs %s (%d turns, seed=0x%08x)", rep.P1Name, rep.P2Name, len(rep.Turns), rep.Seed)
+	s.mu.Unlock()
+	s.notify()
+
+	if err := s.ipc.SendReplayPayload(rep); err != nil {
+		return nil // pendingReplay will auto-stream on HELLO!
+	}
+	_ = s.ipc.ArmMatch(rep.Rules, PvpModeReplay, rep.Seed, rep.P1Roster, rep.P2Roster, true)
+	return nil
+}
+
+func (s *LobbySession) JoinRoom(room DiscoveredRoom, playerName string) error {
+	return s.Join(room.JoinAddr(), playerName)
+}
+
+func (s *LobbySession) refreshDiscoveryBeaconLocked() {
+	if s.discovery == nil {
+		return
+	}
+	if s.role == RoleHost && s.listener != nil && s.listenTCPPort > 0 {
+		preset := s.rules.PresetName
+		if preset == "" {
+			preset = "Custom"
+		}
+		s.discovery.SetHosting(
+			s.playerName,
+			s.listenTCPPort,
+			s.localUDPPort,
+			preset,
+			s.rules.SummaryLine(),
+			s.editionLabel,
+			s.inMatch || s.peerConnected,
+		)
+	} else {
+		s.discovery.ClearHosting()
+	}
 }
 
 func (s *LobbySession) SetLocalUDPPort(port int) {
@@ -188,6 +336,9 @@ func (s *LobbySession) NetStatsSnapshot() NetStats {
 
 func (s *LobbySession) Close() {
 	s.DisconnectPeer()
+	if s.discovery != nil {
+		s.discovery.Stop()
+	}
 	if s.ipc != nil {
 		s.ipc.Stop()
 	}
@@ -233,11 +384,13 @@ func (s *LobbySession) DisconnectPeer() {
 	s.peerName = ""
 	s.peerUDPPort = 0
 	s.peerHostIP = ""
+	s.listenTCPPort = 0
 	s.remoteReady = false
 	s.localReady = false
 	s.remoteTeam = nil
 	s.inMatch = false
 	s.netStats = NetStats{DelayFrames: s.inputDelay}
+	s.refreshDiscoveryBeaconLocked()
 	if wasConnected {
 		s.addLogLocked("warn", "Peer disconnected.")
 	}
@@ -269,6 +422,11 @@ func (s *LobbySession) Host(listenAddr, playerName string) error {
 		return err
 	}
 
+	tcpPort := 27850
+	if ta, ok := ln.Addr().(*net.TCPAddr); ok && ta.Port > 0 {
+		tcpPort = ta.Port
+	}
+
 	s.mu.Lock()
 	s.role = RoleHost
 	if strings.TrimSpace(playerName) != "" {
@@ -276,7 +434,9 @@ func (s *LobbySession) Host(listenAddr, playerName string) error {
 	}
 	s.listener = ln
 	s.listenAddr = ln.Addr().String()
-	s.addLogLocked("net", "Hosting PvP lobby on %s (waiting for Guest...)", s.listenAddr)
+	s.listenTCPPort = tcpPort
+	s.refreshDiscoveryBeaconLocked()
+	s.addLogLocked("net", "Hosting PvP room on %s (auto-broadcasting to Radmin VPN / LAN...)", s.listenAddr)
 	s.mu.Unlock()
 	s.notify()
 
@@ -343,6 +503,7 @@ func (s *LobbySession) attachPeerConn(conn net.Conn) {
 	_ = s.sendPeerLocked(NetMsg{Type: "HELLO", Name: name, UDPPort: udpPort})
 	if role == RoleHost {
 		_ = s.sendPeerLocked(NetMsg{Type: "RULES", Rules: &rulesCopy})
+		s.refreshDiscoveryBeaconLocked()
 	}
 	s.mu.Unlock()
 	s.notify()
@@ -409,6 +570,7 @@ func (s *LobbySession) UpdateRules(r CustomRules) {
 		_ = s.sendPeerLocked(NetMsg{Type: "RULES", Rules: &cp})
 		s.addLogLocked("net", "Synced rules to Guest: %s", r.SummaryLine())
 	}
+	s.refreshDiscoveryBeaconLocked()
 	s.mu.Unlock()
 	s.notify()
 }
@@ -511,6 +673,8 @@ func (s *LobbySession) HostLaunchMatch() error {
 	s.remoteHashes = make(map[uint32]string)
 	s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
 	s.setPendingLocked(PvpModeNetHost, seed, rulesCopy, p1, p2, true, localUDP, remoteUDPAddr, delay)
+	s.pendingReplay = nil
+	s.startRecordingLocked("GekkoNet PvP", s.playerName, s.peerName, seed, rulesCopy, p1, p2)
 	_ = s.sendPeerLocked(NetMsg{
 		Type:        "START",
 		Seed:        seed,
@@ -569,6 +733,8 @@ func (s *LobbySession) ArmHotseat(injectRosters bool) error {
 	s.matchSeed = seed
 	s.inMatch = true
 	s.setPendingLocked(PvpModeLocalHotseat, seed, rulesCopy, p1, p2, injectRosters, 0, "", 0)
+	s.pendingReplay = nil
+	s.startRecordingLocked("Hotseat 2P", s.playerName, "Player 2", seed, rulesCopy, p1, p2)
 	if injectRosters {
 		s.addLogLocked("info", "LOCAL HOTSEAT 2P ARMED (%s) — jumping straight into battle!", rulesCopy.SummaryLine())
 	} else {
@@ -688,6 +854,8 @@ func (s *LobbySession) handlePeerMsg(msg NetMsg) {
 		delay := s.inputDelay
 		s.netStats = NetStats{GekkoActive: true, SyncMax: 5, DelayFrames: delay, LobbyPingMs: s.netStats.LobbyPingMs}
 		s.setPendingLocked(PvpModeNetGuest, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster, true, localUDP, remoteUDPAddr, delay)
+		s.pendingReplay = nil
+		s.startRecordingLocked("GekkoNet PvP", s.peerName, s.playerName, msg.Seed, *msg.Rules, msg.P1Roster, msg.P2Roster)
 		s.addLogLocked("net", "MATCH LAUNCHED via GekkoNet UDP (local :%d <-> %s, delay=%df, seed=0x%08x)", localUDP, remoteUDPAddr, delay, msg.Seed)
 		s.mu.Unlock()
 		s.notify()
@@ -751,15 +919,60 @@ func (s *LobbySession) handleGameEvent(ev GameEvent) {
 		gkPort := s.pendingGekkoPort
 		gkPeer := s.pendingGekkoPeer
 		gkDelay := s.pendingGekkoDelay
+		pendRep := s.pendingReplay
 		s.mu.Unlock()
 		s.notify()
 		if hasPending {
-			if gkPort >= 1024 && gkPeer != "" {
+			if pendRep != nil {
+				_ = s.ipc.SendReplayPayload(pendRep)
+			} else if gkPort >= 1024 && gkPeer != "" {
 				_ = s.ipc.SendGekkoConfig(gkPort, gkPeer, gkDelay, 5000)
 			}
 			if err := s.ipc.ArmMatch(rules, mode, seed, p1, p2, autoL); err == nil && autoL {
 				s.AddLog("game", "Auto-sent Team Builder rosters + rules + LAUNCH -> jumping straight into battle!")
 			}
+		}
+	case "REC_TURN":
+		if len(ev.Args) >= 5 {
+			seq := parseU32(ev.Args[0])
+			side, _ := strconv.Atoi(ev.Args[1])
+			cmd, _ := strconv.Atoi(ev.Args[2])
+			leader, _ := strconv.Atoi(ev.Args[3])
+			target, _ := strconv.Atoi(ev.Args[4])
+			s.mu.Lock()
+			if s.activeRec != nil {
+				s.activeRec.Turns = append(s.activeRec.Turns, ReplayTurn{
+					Seq: seq, Side: side, Cmd: cmd, LeaderIdx: leader, TargetIdx: target,
+				})
+			}
+			s.mu.Unlock()
+		}
+	case "REC_RUMBLE":
+		if len(ev.Args) >= 3 {
+			seq := parseU32(ev.Args[0])
+			p1, _ := strconv.Atoi(ev.Args[1])
+			p2, _ := strconv.Atoi(ev.Args[2])
+			s.mu.Lock()
+			if s.activeRec != nil {
+				s.activeRec.Rumbles = append(s.activeRec.Rumbles, ReplayRumble{
+					Seq: seq, P1Leader: p1, P2Leader: p2,
+				})
+			}
+			s.mu.Unlock()
+		}
+	case "REC_EX":
+		if len(ev.Args) >= 4 {
+			seq := parseU32(ev.Args[0])
+			side, _ := strconv.Atoi(ev.Args[1])
+			key := parseU32(ev.Args[2])
+			fr, _ := strconv.Atoi(ev.Args[3])
+			s.mu.Lock()
+			if s.activeRec != nil {
+				s.activeRec.ExEvents = append(s.activeRec.ExEvents, ReplayEx{
+					Seq: seq, Side: side, ExKey: key, TriggerFrame: fr,
+				})
+			}
+			s.mu.Unlock()
 		}
 	case "NET_STATS":
 		// NET_STATS <conn> <sync_cur> <sync_max> <ping_ms> <avg_x10> <jit_x10> <delay_f> <ahead_x10> <stalls> <tx_x10> <rx_x10> <desync>
@@ -863,10 +1076,15 @@ func (s *LobbySession) handleGameEvent(ev GameEvent) {
 	case "BATTLE_END":
 		if len(ev.Args) >= 3 {
 			w, _ := strconv.Atoi(ev.Args[0])
+			p1hp, _ := strconv.Atoi(ev.Args[1])
+			p2hp, _ := strconv.Atoi(ev.Args[2])
+			var toSave *ReplayFile
+			var repDir string
 			s.mu.Lock()
 			s.inMatch = false
 			s.localReady = false
 			s.remoteReady = false
+			s.refreshDiscoveryBeaconLocked()
 			switch w {
 			case 0:
 				s.winsP1++
@@ -878,7 +1096,24 @@ func (s *LobbySession) handleGameEvent(ev GameEvent) {
 				s.draws++
 				s.addLogLocked("game", "★ MATCH RESULT: DRAW / TIME UP! (HP %s vs %s)", ev.Args[1], ev.Args[2])
 			}
+			if s.autoRecord && s.activeRec != nil {
+				s.activeRec.Winner = w
+				s.activeRec.P1FinalHP = p1hp
+				s.activeRec.P2FinalHP = p2hp
+				toSave = s.activeRec
+				repDir = s.replaysDir
+				s.activeRec = nil
+			}
 			s.mu.Unlock()
+			if toSave != nil {
+				if p, err := SaveReplayFile(repDir, toSave); err == nil {
+					s.mu.Lock()
+					s.lastSavedRep = p
+					s.addLogLocked("info", "Auto-saved local replay (%d turns, %d rumbles, %d EX): %s",
+						len(toSave.Turns), len(toSave.Rumbles), len(toSave.ExEvents), p)
+					s.mu.Unlock()
+				}
+			}
 			s.notify()
 		}
 	}

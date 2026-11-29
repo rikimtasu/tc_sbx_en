@@ -6,6 +6,7 @@
 typedef struct PvpHudState {
     BOOL  visible;
     BOOL  is_netplay;
+    BOOL  is_replay;
     BOOL  connected;
     BOOL  desynced;
     BOOL  disconnected;
@@ -17,6 +18,8 @@ typedef struct PvpHudState {
     int   delay_frames;
     int   ahead_x10;
     DWORD stalls;
+    DWORD replay_turn;
+    DWORD replay_total;
 } PvpHudState;
 
 void pvp_hud_render_d3d9(void *d3d9_device, const PvpHudState *st);

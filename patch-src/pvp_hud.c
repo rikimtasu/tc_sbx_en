@@ -191,7 +191,14 @@ void pvp_hud_render_d3d9(void *d3d9_device, const PvpHudState *st) {
     if (FAILED(IDirect3DDevice9_GetViewport(dev, &vp))) return;
     if (vp.Width < 320 || vp.Height < 240) return;
 
-    if (!st->is_netplay) {
+    if (st->is_replay) {
+        pos = hud_append_str(text, pos, sizeof(text), "REPLAY | TURN ");
+        pos = hud_append_uint(text, pos, sizeof(text), st->replay_turn);
+        pos = hud_append_str(text, pos, sizeof(text), "/");
+        pos = hud_append_uint(text, pos, sizeof(text), st->replay_total);
+        dot_col = 0xFFA855F7u;
+        border_col = 0xCC9333EAu;
+    } else if (!st->is_netplay) {
         pos = hud_append_str(text, pos, sizeof(text), "HOTSEAT 2P | DLY ");
         pos = hud_append_uint(text, pos, sizeof(text), (DWORD)(st->delay_frames > 0 ? st->delay_frames : 0));
         pos = hud_append_str(text, pos, sizeof(text), "F");

@@ -160,6 +160,31 @@ func (g *GameIPC) SendSetDelay(frames int) error {
 	return g.Send(fmt.Sprintf("SET_DELAY %d", frames))
 }
 
+func (g *GameIPC) SendReplayPayload(rep *ReplayFile) error {
+	if rep == nil {
+		return nil
+	}
+	if err := g.Send("REP_CLEAR"); err != nil {
+		return err
+	}
+	for _, t := range rep.Turns {
+		if err := g.Send(fmt.Sprintf("REP_TURN %d %d %d %d", t.Side, t.Cmd, t.LeaderIdx, t.TargetIdx)); err != nil {
+			return err
+		}
+	}
+	for _, r := range rep.Rumbles {
+		if err := g.Send(fmt.Sprintf("REP_RUMBLE %d %d", r.P1Leader, r.P2Leader)); err != nil {
+			return err
+		}
+	}
+	for _, e := range rep.ExEvents {
+		if err := g.Send(fmt.Sprintf("REP_EX %d %d %d", e.Side, e.ExKey, e.TriggerFrame)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (g *GameIPC) loop() {
 	for {
 		select {

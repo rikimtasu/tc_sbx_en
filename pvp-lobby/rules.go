@@ -10,6 +10,7 @@ const (
 	PvpModeLocalHotseat = 1
 	PvpModeNetHost      = 2
 	PvpModeNetGuest     = 3
+	PvpModeReplay       = 4
 )
 
 // CustomRules defines the complete synchronized ruleset for a PvP match.

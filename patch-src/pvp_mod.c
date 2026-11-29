@@ -41,6 +41,11 @@
 #define PVP_LOCAL_HOTSEAT 1
 #define PVP_NET_HOST      2
 #define PVP_NET_GUEST     3
+#define PVP_REPLAY        4
+
+#define REP_MAX_TURNS     512
+#define REP_MAX_RUMBLES   128
+#define REP_MAX_EX        256
 
 #define MAX_ROSTER_SLOTS  5
 #define MAX_CHARA_NAME    64
@@ -764,6 +769,42 @@ static BOOL            g_f9_prev = FALSE;
 static BOOL            g_f10_prev = FALSE;
 static PvpHudState     g_hud;
 
+/* Local Replay recording / playback state */
+typedef struct {
+    int   side;
+    int   cmd;
+    int   leader_idx;
+    int   target_idx;
+} RepTurn;
+
+typedef struct {
+    int   p1_leader;
+    int   p2_leader;
+} RepRumble;
+
+typedef struct {
+    int   side;
+    DWORD ex_key;
+    int   trigger_frame;
+} RepEx;
+
+static RepTurn   g_rep_turns[REP_MAX_TURNS];
+static DWORD     g_rep_turn_count = 0;
+static DWORD     g_rep_turn_pos = 0;
+static RepRumble g_rep_rumbles[REP_MAX_RUMBLES];
+static DWORD     g_rep_rumble_count = 0;
+static DWORD     g_rep_rumble_pos = 0;
+static RepEx     g_rep_ex[REP_MAX_EX];
+static DWORD     g_rep_ex_count = 0;
+static DWORD     g_rep_ex_pos = 0;
+
+static DWORD     g_rec_turn_seq = 0;
+static DWORD     g_rec_rumble_seq = 0;
+static DWORD     g_rec_ex_seq = 0;
+static DWORD     g_hotseat_prev_st = 0;
+static int       g_hotseat_rmb_p1 = 0;
+static int       g_hotseat_rmb_p2 = 0;
+
 /* Target-nameplate texture cache (avoids redundant EPA reloads on same-side turns) */
 static int          g_tgt_tex_count = 0;
 static void        *g_tgt_tex_units[8];
@@ -941,6 +982,63 @@ static void handle_ipc_line(const char *line) {
         if (delay > 15) delay = 15;
         g_gk_cfg.input_delay = (BYTE)delay;
         g_gk_pending_delay = delay;
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "REP_CLEAR")) {
+        g_rep_turn_count = 0;
+        g_rep_turn_pos = 0;
+        g_rep_rumble_count = 0;
+        g_rep_rumble_pos = 0;
+        g_rep_ex_count = 0;
+        g_rep_ex_pos = 0;
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "REP_TURN")) {
+        int side = 0, c = 1, l = 0, t = 0;
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); side = pvp_parse_int(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); c = pvp_parse_int(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); l = pvp_parse_int(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); t = pvp_parse_int(tok); }
+        if (g_rep_turn_count < REP_MAX_TURNS) {
+            g_rep_turns[g_rep_turn_count].side       = side;
+            g_rep_turns[g_rep_turn_count].cmd        = c;
+            g_rep_turns[g_rep_turn_count].leader_idx = l;
+            g_rep_turns[g_rep_turn_count].target_idx = t;
+            ++g_rep_turn_count;
+        }
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "REP_RUMBLE")) {
+        int p1 = 0, p2 = 0;
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); p1 = pvp_parse_int(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); p2 = pvp_parse_int(tok); }
+        if (g_rep_rumble_count < REP_MAX_RUMBLES) {
+            g_rep_rumbles[g_rep_rumble_count].p1_leader = p1;
+            g_rep_rumbles[g_rep_rumble_count].p2_leader = p2;
+            ++g_rep_rumble_count;
+        }
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+
+    if (pvp_streq(cmd, "REP_EX")) {
+        int side = 0, fr = 0;
+        DWORD key = 0;
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); side = pvp_parse_int(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); key = pvp_parse_uint(tok); }
+        if (p) { p = pvp_next_tok(p, tok, sizeof(tok)); fr = pvp_parse_int(tok); }
+        if (g_rep_ex_count < REP_MAX_EX) {
+            g_rep_ex[g_rep_ex_count].side          = side;
+            g_rep_ex[g_rep_ex_count].ex_key        = key;
+            g_rep_ex[g_rep_ex_count].trigger_frame = fr;
+            ++g_rep_ex_count;
+        }
         LeaveCriticalSection(&g_lock);
         return;
     }
@@ -1280,6 +1378,15 @@ static BYTE __cdecl detour_vscpu_battle_setup(const char *stage_name, DWORD mode
         g_battle_end_sent = FALSE;
         g_net_aborted = FALSE;
         g_tgt_tex_count = 0;
+        g_rec_turn_seq = 0;
+        g_rec_rumble_seq = 0;
+        g_rec_ex_seq = 0;
+        g_rep_turn_pos = 0;
+        g_rep_rumble_pos = 0;
+        g_rep_ex_pos = 0;
+        g_hotseat_prev_st = 0;
+        g_hotseat_rmb_p1 = 0;
+        g_hotseat_rmb_p2 = 0;
     }
     LeaveCriticalSection(&g_lock);
 
@@ -1301,8 +1408,11 @@ static void __cdecl detour_vscpu_battle_init(DWORD a, DWORD b) {
 
         pvp_zero(&g_hud, sizeof(g_hud));
         g_hud.visible = TRUE;
+        g_hud.is_replay = (g_pvp_mode == PVP_REPLAY);
         g_hud.is_netplay = (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST);
         g_hud.delay_frames = g_hud.is_netplay ? (int)g_gk_cfg.input_delay : 0;
+        g_hud.replay_turn = 0;
+        g_hud.replay_total = g_rep_turn_count;
 
         pos = pvp_append_str(buf, pos, sizeof(buf), "BATTLE_START ");
         pos = pvp_append_int(buf, pos, sizeof(buf), g_pvp_mode);
@@ -1795,6 +1905,53 @@ static BOOL gekko_step_frame(void) {
     return advanced;
 }
 
+/* ---------- Local Replay Recording Helpers ---------- */
+
+static void rec_emit_turn(int side, int cmd_type, int leader_idx, int target_idx) {
+    char buf[128];
+    int pos = 0;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    pos = pvp_append_str(buf, pos, sizeof(buf), "REC_TURN ");
+    pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_turn_seq++);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), side);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), cmd_type);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), leader_idx);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), target_idx);
+    ipc_send_line(buf);
+}
+
+static void rec_emit_rumble(int p1_idx, int p2_idx) {
+    char buf[96];
+    int pos = 0;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    pos = pvp_append_str(buf, pos, sizeof(buf), "REC_RUMBLE ");
+    pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_rumble_seq++);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), p1_idx);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), p2_idx);
+    ipc_send_line(buf);
+}
+
+static void rec_emit_ex(int side, DWORD ex_key, int trigger_frame) {
+    char buf[112];
+    int pos = 0;
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || g_pvp_mode == PVP_REPLAY) return;
+    pos = pvp_append_str(buf, pos, sizeof(buf), "REC_EX ");
+    pos = pvp_append_uint(buf, pos, sizeof(buf), g_rec_ex_seq++);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), side);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_uint(buf, pos, sizeof(buf), ex_key);
+    pos = pvp_append_str(buf, pos, sizeof(buf), " ");
+    pos = pvp_append_int(buf, pos, sizeof(buf), trigger_frame);
+    ipc_send_line(buf);
+}
+
 /* ---------- Remote Command & Secret Rumble Committers ---------- */
 
 static void commit_remote_turn(int side, int cmd_type, int leader_idx, int target_idx) {
@@ -1836,6 +1993,7 @@ static void commit_remote_turn(int side, int cmd_type, int leader_idx, int targe
 
     clear_queue();
     *GLOB_BATTLE_STATE = 0x0Du;
+    rec_emit_turn(side, cmd_type, leader_idx, target_idx);
 }
 
 static void commit_rumble_picks(int p1_idx, int p2_idx) {
@@ -1873,18 +2031,23 @@ static void commit_rumble_picks(int p1_idx, int p2_idx) {
 
     clear_queue();
     *GLOB_BATTLE_STATE = 0x0Du;
+    rec_emit_rumble(p1_idx, p2_idx);
 }
 
 /* ---------- Local Turn Capture (0x004C65B0: CommandUI::~CommandUI) ---------- */
 
 static void __fastcall detour_cmd_ui_dtor(void *ui, void *edx_unused) {
     (void)edx_unused;
-    if (g_pvp_in_battle && (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST) && ui) {
-        int side = *(int *)((BYTE *)ui + 0xBC);
-        if (side == g_local_side) {
-            int cmd_type   = *(int *)((BYTE *)ui + 0x4E4);
-            int leader_idx = *(int *)((BYTE *)ui + 0x4E8);
-            int target_idx = *(int *)((BYTE *)ui + 0x4EC);
+    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF && g_pvp_mode != PVP_REPLAY && ui) {
+        int side       = *(int *)((BYTE *)ui + 0xBC);
+        int cmd_type   = *(int *)((BYTE *)ui + 0x4E4);
+        int leader_idx = *(int *)((BYTE *)ui + 0x4E8);
+        int target_idx = *(int *)((BYTE *)ui + 0x4EC);
+
+        if (g_pvp_mode == PVP_LOCAL_HOTSEAT) {
+            rec_emit_turn(side, cmd_type, leader_idx, target_idx);
+        } else if ((g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST) && side == g_local_side) {
+            rec_emit_turn(side, cmd_type, leader_idx, target_idx);
             if (g_gk_active) {
                 SbxGekkoInput in;
                 pvp_zero(&in, sizeof(in));
@@ -1918,11 +2081,12 @@ static void __fastcall detour_cmd_ui_dtor(void *ui, void *edx_unused) {
     ((fn_cmd_ui_dtor_t)FN_CMD_UI_DTOR)(ui, NULL);
 }
 
-/* ---------- Side-1 EX Skill Gates & Lockstep EX Sync ---------- */
+/* ---------- Side-1 EX Skill Gates & Lockstep / Replay EX Sync ---------- */
 
 static int __cdecl detour_ex_gate1(void) {
     int side = ((fn_get_active_side_t)FN_GET_ACTIVE_SIDE)();
     if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF) return side;
+    if (g_pvp_mode == PVP_REPLAY) return 1; /* block manual input during replay */
     if (g_pvp_mode == PVP_LOCAL_HOTSEAT) return 0; /* allow both sides */
     return (side == g_local_side) ? 0 : 1;
 }
@@ -1935,6 +2099,7 @@ static int __cdecl detour_ex_gate2(void) {
         g_injecting_remote_ex = FALSE;
         return 0;
     }
+    if (g_pvp_mode == PVP_REPLAY) return 1;
     return (side == g_local_side) ? 0 : 1;
 }
 
@@ -1942,7 +2107,7 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
     fn_ex_win_update_t orig_upd = (fn_ex_win_update_t)FN_EX_WIN_UPDATE;
     (void)edx_unused;
 
-    if (!g_pvp_in_battle || (g_pvp_mode != PVP_NET_HOST && g_pvp_mode != PVP_NET_GUEST) || !ex_win) {
+    if (!g_pvp_in_battle || g_pvp_mode == PVP_OFF || !ex_win) {
         return orig_upd(ex_win, NULL, delta);
     }
 
@@ -1957,6 +2122,45 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
         return orig_upd(ex_win, NULL, delta);
     }
 
+    /* Local Hotseat 2P: let player play normally and record EX trigger for replay */
+    if (g_pvp_mode == PVP_LOCAL_HOTSEAT) {
+        int res = orig_upd(ex_win, NULL, delta);
+        BYTE triggered = *((BYTE *)ex_win + 0x24);
+        BYTE still_open = *((BYTE *)ex_win + 0x25);
+        if (!g_ex_sent && (triggered || !still_open)) {
+            DWORD key = triggered ? *GLOB_EX_KEY : 0;
+            int fr = triggered ? *(int *)((BYTE *)ex_win + 0x04) : 0;
+            rec_emit_ex(g_ex_side, key, fr);
+            g_ex_sent = TRUE;
+            g_ex_active = FALSE;
+        }
+        return res;
+    }
+
+    /* Local Replay Playback: inject exact recorded EX key & frame */
+    if (g_pvp_mode == PVP_REPLAY) {
+        if (g_rep_ex_pos < g_rep_ex_count) {
+            DWORD r_key = g_rep_ex[g_rep_ex_pos].ex_key;
+            int r_fr = g_rep_ex[g_rep_ex_pos].trigger_frame;
+            if (r_key != 0 && *((BYTE *)ex_win + 0x24) == 0) {
+                int cur_fr = *(int *)((BYTE *)ex_win + 0x04);
+                if (cur_fr >= r_fr) {
+                    *GLOB_EX_KEY = r_key;
+                    *GLOB_EX_TRIGGERED = 1;
+                    g_injecting_remote_ex = TRUE;
+                }
+            }
+        }
+        {
+            int res = orig_upd(ex_win, NULL, delta);
+            if (*((BYTE *)ex_win + 0x24) != 0 || *((BYTE *)ex_win + 0x25) == 0) {
+                if (g_rep_ex_pos < g_rep_ex_count) ++g_rep_ex_pos;
+                g_ex_active = FALSE;
+            }
+            return res;
+        }
+    }
+
     if (g_ex_side == g_local_side) {
         int res = orig_upd(ex_win, NULL, delta);
         BYTE triggered = *((BYTE *)ex_win + 0x24);
@@ -1964,6 +2168,7 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
         if (!g_ex_sent && (triggered || !still_open)) {
             DWORD key = triggered ? *GLOB_EX_KEY : 0;
             int fr = triggered ? *(int *)((BYTE *)ex_win + 0x04) : 0;
+            rec_emit_ex(g_ex_side, key, fr);
             if (g_gk_active) {
                 SbxGekkoInput in;
                 pvp_zero(&in, sizeof(in));
@@ -2019,6 +2224,7 @@ static int __fastcall detour_ex_win_update(void *ex_win, void *edx_unused, int d
         {
             int res = orig_upd(ex_win, NULL, delta);
             if (*((BYTE *)ex_win + 0x24) != 0 || *((BYTE *)ex_win + 0x25) == 0) {
+                rec_emit_ex(g_ex_side, r_key, r_fr);
                 EnterCriticalSection(&g_lock);
                 g_net_ex.valid = FALSE;
                 LeaveCriticalSection(&g_lock);
@@ -2139,6 +2345,51 @@ static void notify_battle_end(int winner) {
 
 static DWORD __cdecl detour_battle_update(int dt) {
     DWORD st = *GLOB_BATTLE_STATE;
+
+    /* Deterministic 1-frame step across Hotseat, Netplay, and Replay so local
+     * recordings play back frame-accurately in-engine! */
+    if (g_pvp_in_battle && g_pvp_mode != PVP_OFF) {
+        dt = 0;
+    }
+
+    /* Local Hotseat 2P: observe Rumble picks in state 0x0B -> emit REC_RUMBLE on exit */
+    if (g_pvp_in_battle && g_pvp_mode == PVP_LOCAL_HOTSEAT) {
+        if (st == 0x0B) {
+            void *ui = *GLOB_CMD_UI;
+            if (ui) {
+                g_hotseat_rmb_p1 = *(int *)((BYTE *)ui + 0x4E8);
+                g_hotseat_rmb_p2 = *(int *)((BYTE *)ui + 0x4EC);
+            }
+        } else if (g_hotseat_prev_st == 0x0B && st == 0x0D) {
+            rec_emit_rumble(g_hotseat_rmb_p1, g_hotseat_rmb_p2);
+        }
+        g_hotseat_prev_st = st;
+    }
+
+    /* Local Replay Playback (mode = PVP_REPLAY): auto-commit turns & rumbles */
+    if (g_pvp_in_battle && g_pvp_mode == PVP_REPLAY) {
+        if (st == 0x0A) {
+            int side = ((fn_get_active_side_t)FN_GET_ACTIVE_SIDE)();
+            if (g_rep_turn_pos < g_rep_turn_count) {
+                RepTurn rt = g_rep_turns[g_rep_turn_pos++];
+                g_hud.replay_turn = g_rep_turn_pos;
+                commit_remote_turn(side, rt.cmd, rt.leader_idx, rt.target_idx);
+            } else {
+                commit_remote_turn(side, 3, 0, 0); /* end of recorded turns -> Guard */
+            }
+            return 0;
+        }
+        if (st == 0x0B) {
+            int p1 = 0, p2 = 0;
+            if (g_rep_rumble_pos < g_rep_rumble_count) {
+                p1 = g_rep_rumbles[g_rep_rumble_pos].p1_leader;
+                p2 = g_rep_rumbles[g_rep_rumble_pos].p2_leader;
+                ++g_rep_rumble_pos;
+            }
+            commit_rumble_picks(p1, p2);
+            return 0;
+        }
+    }
 
     if (g_pvp_in_battle && (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST)) {
         BOOL gk_adv = TRUE;

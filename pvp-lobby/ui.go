@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,6 +15,7 @@ const (
 	tabLobby = iota
 	tabRules
 	tabTeams
+	tabReplays
 	tabLog
 )
 
@@ -29,6 +32,7 @@ type LobbyApp struct {
 	udpPortInput   string
 	allowMultiInst bool
 	forceJPText    bool
+	showManualIP   bool
 	playerNameIn   string
 	hostPortInput  string
 	joinAddrInput  string
@@ -58,6 +62,9 @@ type LobbyApp struct {
 
 	bannerIsErr bool
 	bannerText  string
+
+	autoRecord  bool
+	replaysList []*ReplayFile
 }
 
 func NewLobbyApp(ipcPort int, gameExe, playerName string) *LobbyApp {
@@ -66,6 +73,7 @@ func NewLobbyApp(ipcPort int, gameExe, playerName string) *LobbyApp {
 		ipcPortInput:   strconv.Itoa(ipcPort),
 		udpPortInput:   "27850",
 		allowMultiInst: true,
+		autoRecord:     true,
 		playerNameIn:   playerName,
 		hostPortInput:  ":27850",
 		joinAddrInput:  "127.0.0.1:27850",
@@ -78,6 +86,7 @@ func NewLobbyApp(ipcPort int, gameExe, playerName string) *LobbyApp {
 		}
 	})
 	app.syncRuleInputsFromSession()
+	app.replaysList = ListReplayFiles(DefaultReplaysDir())
 	return app
 }
 
@@ -226,10 +235,16 @@ func (a *LobbyApp) view(c *ui.Context) {
 						a.activeTab = id
 					}
 				}
-				tabBtn(tabLobby, "1. Lobby & Connect")
+				tabBtn(tabLobby, "1. Lobby & Rooms")
 				tabBtn(tabRules, "2. Custom Rules")
-				tabBtn(tabTeams, "3. Team Builder & Bans")
-				tabBtn(tabLog, fmt.Sprintf("4. Match Log (%d)", len(logs)))
+				tabBtn(tabTeams, "3. Team Builder")
+				if a.activeTab == tabReplays {
+					ui.PrimaryButton(c.Key("tab_replays"), fmt.Sprintf("4. Replays (%d)", len(a.replaysList)))
+				} else if ui.Button(c.Key("tab_replays"), fmt.Sprintf("4. Replays (%d)", len(a.replaysList))).Clicked() {
+					a.activeTab = tabReplays
+					a.replaysList = ListReplayFiles(DefaultReplaysDir())
+				}
+				tabBtn(tabLog, fmt.Sprintf("5. Match Log (%d)", len(logs)))
 				ui.Spacer(c)
 				ui.Textf(c, "Score P1 %d – %d P2 (Draw %d)", winsP1, winsP2, draws).FontSize(12).TextColor(t.TextMuted)
 			})
@@ -259,6 +274,8 @@ func (a *LobbyApp) view(c *ui.Context) {
 				a.viewRulesTab(c, t, role, rules)
 			case tabTeams:
 				a.viewTeamsTab(c, t, role, rules, localTeam, hotseatP2)
+			case tabReplays:
+				a.viewReplaysTab(c, t, connected)
 			case tabLog:
 				a.viewLogTab(c, t, desyncs, logs)
 			}
@@ -391,13 +408,26 @@ func (a *LobbyApp) viewLobbyTab(
 		})
 	})
 
-	// Card 2: Mode Selection & Peer Connection
+	// Card 2: Mode Selection & Automatic Radmin VPN / LAN Room Browser
+	a.session.SetEditionLabel(edition)
+	rooms := a.session.DiscoveredRooms()
 	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
-		ui.Text(c, "Match Mode & Network Connection").FontSize(14).Bold()
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "Match Mode & Radmin VPN / LAN Room Browser").FontSize(14).Bold()
+			ui.Spacer(c)
+			ui.Checkbox(c.Key("show_manual_ip"), &a.showManualIP, "Manual IP (Advanced)")
+		})
+
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "Your Name:").FontSize(12)
-			ui.TextInput(c.Key("player_name"), &a.playerNameIn).Width(180)
-			ui.Spacer(c)
+			ui.TextInput(c.Key("player_name"), &a.playerNameIn).Width(170)
+			if ui.PrimaryButton(c.Key("btn_host"), "Host Room (P1 Left)").Clicked() {
+				if err := a.session.Host(a.hostPortInput, a.playerNameIn); err != nil {
+					a.setBanner(true, "Host failed: "+err.Error())
+				} else {
+					a.setBanner(false, "Room is live! Broadcasting automatically to everyone on your Radmin VPN / LAN.")
+				}
+			}
 			if ui.Button(c.Key("mode_hotseat"), "Local Hotseat 2P").Clicked() {
 				a.session.DisconnectPeer()
 				a.session.mu.Lock()
@@ -406,33 +436,69 @@ func (a *LobbyApp) viewLobbyTab(
 				a.setBanner(false, "Switched to Local Hotseat 2P mode.")
 			}
 			if peerConn || role != RoleHotseat {
-				if ui.Button(c.Key("disconnect_peer"), "Disconnect Peer").Clicked() {
+				if ui.Button(c.Key("disconnect_peer"), "Leave / Stop Hosting").Clicked() {
 					a.session.DisconnectPeer()
 				}
 			}
 		})
 
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Host Listen:").FontSize(12)
-			ui.TextInput(c.Key("host_addr"), &a.hostPortInput).Width(130).Placeholder(":27850")
-			if ui.PrimaryButton(c.Key("btn_host"), "Host Lobby (P1 Left)").Clicked() {
-				if err := a.session.Host(a.hostPortInput, a.playerNameIn); err != nil {
-					a.setBanner(true, "Host failed: "+err.Error())
-				} else {
-					a.setBanner(false, "Hosting on "+a.hostPortInput+". Share your IP:Port with Guest.")
+		// Auto-discovered Radmin VPN / LAN Rooms list (zero IP typing!)
+		ui.Column(c).Background(t.Background).Radius(8).Padding(10).Gap(6).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Textf(c, "Open Rooms (%d found on Radmin VPN / LAN)", len(rooms)).FontSize(12).Bold()
+				ui.Spacer(c)
+				if role == RoleHost && !peerConn {
+					ui.Badge(c, "Broadcasting your room...").Background(ui.Hex("#2563eb")).TextColor(ui.Hex("#ffffff"))
 				}
-			}
-			ui.Spacer(c)
-			ui.Text(c, "Join Host:").FontSize(12)
-			ui.TextInput(c.Key("join_addr"), &a.joinAddrInput).Width(160).Placeholder("ip:27850")
-			if ui.PrimaryButton(c.Key("btn_join"), "Join Lobby (P2 Right)").Clicked() {
-				if err := a.session.Join(a.joinAddrInput, a.playerNameIn); err != nil {
-					a.setBanner(true, "Join failed: "+err.Error())
-				} else {
-					a.setBanner(false, "Connected to Host "+a.joinAddrInput+"!")
+			})
+			if len(rooms) == 0 {
+				ui.Text(c, "No open rooms detected yet. Make sure both players are in the same Radmin VPN network (or LAN) and click 'Host Room'.").FontSize(11).TextColor(t.TextMuted).Wrap()
+			} else {
+				for idx, rm := range rooms {
+					room := rm
+					ui.Row(c).Background(t.Surface).Border(1, t.Border).Radius(6).Padding(8).AlignItems(ui.Center).Gap(8).Children(func() {
+						tagBg := ui.Hex("#0284c7")
+						if room.NetworkTag == "Radmin VPN" {
+							tagBg = ui.Hex("#16a34a")
+						} else if room.NetworkTag == "Local PC" {
+							tagBg = ui.Hex("#6366f1")
+						}
+						ui.Badge(c, room.NetworkTag).Background(tagBg).TextColor(ui.Hex("#ffffff"))
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Textf(c, "%s  •  %s (%s)", room.HostName, room.Preset, room.Edition).FontSize(12).Bold()
+							ui.Text(c, room.RulesSummary).FontSize(11).TextColor(t.TextMuted)
+						})
+						if room.InMatch {
+							ui.Badge(c, "In Lobby / Match").Background(ui.Hex("#64748b")).TextColor(ui.Hex("#ffffff"))
+						} else if ui.PrimaryButton(c.Key(fmt.Sprintf("join_room_%d_%s", idx, room.RoomID)), "Join Room").Disabled(peerConn).Clicked() {
+							if err := a.session.JoinRoom(room, a.playerNameIn); err != nil {
+								a.setBanner(true, "Join failed: "+err.Error())
+							} else {
+								a.setBanner(false, fmt.Sprintf("Joined %s's room via %s!", room.HostName, room.NetworkTag))
+							}
+						}
+					})
 				}
 			}
 		})
+
+		// Optional manual IP fallback (hidden unless Advanced checkbox is toggled)
+		if a.showManualIP {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, "Host Port:").FontSize(12)
+				ui.TextInput(c.Key("host_addr"), &a.hostPortInput).Width(100).Placeholder(":27850")
+				ui.Spacer(c)
+				ui.Text(c, "Direct IP:Port:").FontSize(12)
+				ui.TextInput(c.Key("join_addr"), &a.joinAddrInput).Width(160).Placeholder("26.x.x.x:27850")
+				if ui.Button(c.Key("btn_join_manual"), "Connect Direct").Clicked() {
+					if err := a.session.Join(a.joinAddrInput, a.playerNameIn); err != nil {
+						a.setBanner(true, "Join failed: "+err.Error())
+					} else {
+						a.setBanner(false, "Connected directly to "+a.joinAddrInput+"!")
+					}
+				}
+			})
+		}
 
 		// Ready status summary
 		if role != RoleHotseat {
@@ -838,6 +904,75 @@ func (a *LobbyApp) viewTeamsTab(c *ui.Context, t *ui.Theme, role NetRole, rules 
 					}
 				}
 			})
+		}
+	})
+}
+
+func (a *LobbyApp) viewReplaysTab(c *ui.Context, t *ui.Theme, connected bool) {
+	ui.Column(c).Background(t.Surface).Border(1, t.Border).Radius(10).Padding(14).Gap(10).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, "Local Match Replays (Auto-Recorded)").FontSize(14).Bold()
+			ui.Spacer(c)
+			prevAuto := a.autoRecord
+			ui.Checkbox(c.Key("auto_rec"), &a.autoRecord, "Auto-record every Hotseat & Online match")
+			if a.autoRecord != prevAuto {
+				a.session.SetAutoRecord(a.autoRecord)
+			}
+			if ui.Button(c.Key("save_rec_now"), "Save Current Match").Clicked() {
+				if p, err := a.session.SaveCurrentReplay(); err != nil {
+					a.setBanner(true, err.Error())
+				} else {
+					a.replaysList = ListReplayFiles(DefaultReplaysDir())
+					a.setBanner(false, "Saved replay: "+filepath.Base(p))
+				}
+			}
+			if ui.Button(c.Key("refresh_replays"), "Refresh").Clicked() {
+				a.replaysList = ListReplayFiles(DefaultReplaysDir())
+			}
+		})
+		ui.Textf(c, "Replays folder: %s", DefaultReplaysDir()).FontSize(11).TextColor(t.TextMuted)
+		ui.Divider(c)
+
+		if len(a.replaysList) == 0 {
+			ui.Text(c, "No replays saved yet. Play any Local Hotseat 2P or GekkoNet PvP match and it will be automatically recorded here!").FontSize(12).TextColor(t.TextMuted).Wrap()
+		} else {
+			for idx, rp := range a.replaysList {
+				rep := rp
+				ui.Row(c).Background(t.Background).Border(1, t.Border).Radius(8).Padding(10).AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Column(c).Grow(1).Gap(3).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+							ui.Badge(c, rep.Mode).Background(ui.Hex("#4f46e5")).TextColor(ui.Hex("#ffffff"))
+							ui.Textf(c, "%s  vs  %s", rep.P1Name, rep.P2Name).FontSize(13).Bold()
+							ui.Textf(c, "•  %s", rep.WinnerLabel()).FontSize(12).TextColor(ui.Hex("#22c55e"))
+						})
+						ui.Textf(c, "P1: %s   |   P2: %s", rep.RosterSummary(rep.P1Roster), rep.RosterSummary(rep.P2Roster)).FontSize(11).TextColor(t.TextMuted).Wrap()
+						ui.Textf(c, "%s  •  %s  •  %d turns / %d rumbles / %d EX  •  %s",
+							rep.RecordedAt, rep.Rules.PresetName, len(rep.Turns), len(rep.Rumbles), len(rep.ExEvents), filepath.Base(rep.FilePath)).FontSize(11).TextColor(t.TextMuted)
+					})
+					if ui.PrimaryButton(c.Key(fmt.Sprintf("watch_rep_%d", idx)), "Watch Replay").Clicked() {
+						if err := a.session.PlayReplay(rep); err != nil {
+							a.setBanner(true, "Watch Replay failed: "+err.Error())
+						} else if !connected {
+							p := parseIntOr(a.ipcPortInput, 27841)
+							a.session.ipc.SetPort(p)
+							if err := LaunchGameInstance(a.gameExeInput, p, a.allowMultiInst, a.forceJPText); err != nil {
+								a.setBanner(true, "Replay armed, but failed to launch SBXtream.exe: "+err.Error())
+							} else {
+								a.setBanner(false, "Launching SBXtream.exe straight into Replay playback!")
+							}
+						} else {
+							a.setBanner(false, fmt.Sprintf("Playing back replay: %s vs %s (%d turns)!", rep.P1Name, rep.P2Name, len(rep.Turns)))
+						}
+					}
+					if ui.Button(c.Key(fmt.Sprintf("del_rep_%d", idx)), "Delete").Clicked() {
+						if rep.FilePath != "" {
+							_ = os.Remove(rep.FilePath)
+							a.replaysList = ListReplayFiles(DefaultReplaysDir())
+							a.setBanner(false, "Deleted replay "+filepath.Base(rep.FilePath))
+						}
+					}
+				})
+			}
 		}
 	})
 }

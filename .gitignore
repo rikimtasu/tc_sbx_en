@@ -15,3 +15,5 @@ __pycache__/
 *.xdelta
 *.orig
 *.log
+replays/
+*.sbxrep.json

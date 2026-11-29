@@ -370,3 +370,161 @@ func TestDetectAndInstallJP119AndEN119(t *testing.T) {
 		t.Fatalf("expected EN 1.19 Patched once extendSBX_EN.dat exists, got %q", ed)
 	}
 }
+
+func TestLanRoomDiscoveryAndOneClickJoin(t *testing.T) {
+	discPort := 29849
+	host := NewLobbySessionWithDiscovery(29911, discPort, nil)
+	defer host.Close()
+	guest := NewLobbySessionWithDiscovery(29912, discPort, nil)
+	defer guest.Close()
+
+	// Give listeners a brief moment to bind SO_REUSEADDR UDP socket
+	time.Sleep(80 * time.Millisecond)
+
+	host.SetEditionLabel("JP 1.19 Original")
+	if err := host.Host("0.0.0.0:0", "RadminHost"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Guest should automatically discover Host's room with zero IP input!
+	var found *DiscoveredRoom
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		rooms := guest.DiscoveredRooms()
+		for i := range rooms {
+			if rooms[i].HostName == "RadminHost" {
+				r := rooms[i]
+				found = &r
+				break
+			}
+		}
+		if found != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if found == nil {
+		t.Fatalf("guest did not auto-discover host room on UDP :%d", discPort)
+	}
+	if found.Edition != "JP 1.19 Original" || found.InMatch {
+		t.Fatalf("unexpected discovered room metadata: %+v", *found)
+	}
+
+	// Host must NOT see its own room in its room browser
+	for _, r := range host.DiscoveredRooms() {
+		if r.HostName == "RadminHost" {
+			t.Fatalf("host should not list its own room: %+v", r)
+		}
+	}
+
+	// One-click JoinRoom without ever typing an IP
+	if err := guest.JoinRoom(*found, "RadminGuest"); err != nil {
+		t.Fatalf("JoinRoom failed: %v", err)
+	}
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		host.mu.Lock()
+		hOk := host.peerConnected && host.peerName == "RadminGuest"
+		host.mu.Unlock()
+		guest.mu.Lock()
+		gOk := guest.peerConnected && guest.peerName == "RadminHost"
+		guest.mu.Unlock()
+		if hOk && gOk {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	host.mu.Lock()
+	if !host.peerConnected || host.peerName != "RadminGuest" {
+		host.mu.Unlock()
+		t.Fatalf("host did not receive guest connection after JoinRoom")
+	}
+	host.mu.Unlock()
+
+	// Stopping Host sends closing beacon -> room disappears immediately on Guest
+	host.DisconnectPeer()
+	time.Sleep(150 * time.Millisecond)
+	for _, r := range guest.DiscoveredRooms() {
+		if r.HostName == "RadminHost" {
+			t.Fatalf("expected closed room to vanish after DisconnectPeer, still saw %+v", r)
+		}
+	}
+}
+
+func TestLocalReplayRecordAndPlayback(t *testing.T) {
+	game := startMockGameServer(t)
+	defer game.close()
+
+	repDir := t.TempDir()
+	sess := NewLobbySessionWithDiscovery(game.port, 0, nil)
+	defer sess.Close()
+	sess.SetReplaysDir(repDir)
+
+	// Wait for IPC connection
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, _, _, _ := sess.ipc.Status(); c {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	if err := sess.ArmHotseat(true); err != nil {
+		t.Fatal(err)
+	}
+	_ = game.waitForPrefix(t, "LAUNCH")
+
+	// Simulate match decisions emitted by winmm.dll -> auto-saved on BATTLE_END
+	game.emit("REC_TURN 0 0 1 0 2")
+	game.emit("REC_TURN 1 1 2 1 0")
+	game.emit("REC_RUMBLE 0 2 3")
+	game.emit("REC_EX 0 0 56 14")
+	game.emit("BATTLE_END 0 4200 0 150 90")
+
+	var reps []*ReplayFile
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		reps = ListReplayFiles(repDir)
+		if len(reps) == 1 {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if len(reps) != 1 {
+		t.Fatalf("expected 1 auto-saved replay in %s, got %d", repDir, len(reps))
+	}
+	rep := reps[0]
+	if rep.Winner != 0 || len(rep.Turns) != 2 || len(rep.Rumbles) != 1 || len(rep.ExEvents) != 1 {
+		t.Fatalf("unexpected saved replay contents: %+v", rep)
+	}
+	if rep.Turns[0].TargetIdx != 2 || rep.Rumbles[0].P2Leader != 3 || rep.ExEvents[0].TriggerFrame != 14 {
+		t.Fatalf("recorded events mismatch: turns=%+v rumbles=%+v ex=%+v", rep.Turns, rep.Rumbles, rep.ExEvents)
+	}
+
+	// Now play the saved replay back and verify REP_* + ARM 4 + LAUNCH sequence!
+	if err := sess.PlayReplay(rep); err != nil {
+		t.Fatal(err)
+	}
+	if got := game.waitForPrefix(t, "REP_CLEAR"); got != "REP_CLEAR" {
+		t.Fatalf("expected REP_CLEAR, got %q", got)
+	}
+	if got := game.waitForPrefix(t, "REP_TURN 0 "); got != "REP_TURN 0 1 0 2" {
+		t.Fatalf("unexpected first REP_TURN: %q", got)
+	}
+	if got := game.waitForPrefix(t, "REP_TURN 1 "); got != "REP_TURN 1 2 1 0" {
+		t.Fatalf("unexpected second REP_TURN: %q", got)
+	}
+	if got := game.waitForPrefix(t, "REP_RUMBLE "); got != "REP_RUMBLE 2 3" {
+		t.Fatalf("unexpected REP_RUMBLE: %q", got)
+	}
+	if got := game.waitForPrefix(t, "REP_EX "); got != "REP_EX 0 56 14" {
+		t.Fatalf("unexpected REP_EX: %q", got)
+	}
+	if got := game.waitForPrefix(t, "ARM 4 "); !strings.HasPrefix(got, fmt.Sprintf("ARM 4 %d ", rep.Seed)) {
+		t.Fatalf("expected ARM 4 with exact seed %d, got %q", rep.Seed, got)
+	}
+	if got := game.waitForPrefix(t, "LAUNCH"); got != "LAUNCH" {
+		t.Fatalf("expected LAUNCH for replay playback, got %q", got)
+	}
+}

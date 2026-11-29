@@ -10,6 +10,8 @@ Non-destructive English translation patch and **GekkoNet-powered PC PvP Netplay 
   - **Lobby GUI Telemetry (`pvp-lobby/`):** Live header ping/delay badge, pre-match lobby RTT, live GekkoNet UDP metrics (`Ping`, `Avg`, `Jitter`, `Delay`, `Frames Ahead`, `Stalls`, `TX/RX KB/s`), and `−` / `+` live delay controls.
 - **Gameplay & Rules Features:**
   - **Direct-to-Battle Launch:** Skips Title, Character Select, and Stage Select screens straight into battle with Team Builder rosters.
+  - **Zero-IP Radmin VPN / LAN Room Browser:** Host automatically broadcasts room beacons across every active IPv4 subnet (including Radmin VPN `26.255.255.255`, LAN, and localhost); Guests click **Join Room** with zero IP typing (optional collapsible Manual IP fallback).
+  - **Local Replay Recording & Playback:** Automatically records every Hotseat 2P and GekkoNet PvP match (seed, custom rules, rosters, turns, rumbles, EX timing) to `replays/*.sbxrep.json` and plays them back live inside `SBXtream.exe` from the **Replays** tab (`REPLAY | TURN X/Y` HUD).
   - **Canonical Sides + Local Hotseat 2P:** Host = Side 0 (Left), Guest = Side 1 (Right), plus 1-PC Local Hotseat 2P testing mode and optional multi-instance launch (`SBX_PVP_MULTI=1`).
   - **Side-1 Battle UI Fixes:** Blits Side-1 acting nameplates into `BattleCommandPanel` and dynamically rebuilds target-select nameplates/bar colors for Side-1 turns.
   - **Secret Simultaneous Rumble & EX Sync:** Both players pick Rumble leaders simultaneously without revealing choices, and EX timing windows replay on the exact trigger frame.
