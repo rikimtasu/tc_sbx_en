@@ -5,7 +5,9 @@ Non-destructive English translation patch for **Twinkle☆Crusaders -Starlit Bra
 ## Workspace Layout
 
 - `glossary/` — Unified character & term glossaries (`speakers.json`, `gpt_dict_characters.txt`, `gpt_dict_terms.txt`, `scene_titles.json`, `characters.md`, `terms.md`) combining `TC_PSS` with all 11 SBXtream crossover guest speakers (`Sakuyahime`, `Kayoko`, `Feena`, `Yui`, `Suzuno`, `Temari`, `Chelsea`, `Rin`, `Saber`, `Macaron`, `Tsubame`).
-- `patch-src/` — Native 32-bit `winmm.dll` proxy targeting `SBXtream.exe` (`TimeDateStamp=0x51caac26`, `SizeOfImage=0x450000`), embedding Barlow Semi Condensed proportional glyph rendering, pixel-accurate English word-wrap, 2x line-slot expansion, backlog ASCII/word-wrap fixes, and save/load thumbnail ASCII fix (`tc_sbx_patch.log`).
+- `patch-src/` — Native 32-bit `winmm.dll` proxy targeting `SBXtream.exe` v1.19 (auto-detecting **EN 1.19 Patched** vs **Japanese Original 1.19** via `extendSBX_EN.dat` / `SBX_PVP_ONLY`), combining the Barlow Semi Condensed English text engine with the **GekkoNet UDP PvP, Local Hotseat 2P, Custom Rules, Side-1 UI nameplate/target fixes, and resource-free D3D9 Ping & Delay HUD** (`pvp_mod.c`, `pvp_hud.c`, `build_gekko.py`, `tc_sbx_patch.log`).
+- `third_party/GekkoNet/` — Vendored [HeatXD/GekkoNet](https://github.com/HeatXD/GekkoNet) C++20 P2P netcode library built as a standalone 32-bit `GekkoNet.dll` (`python patch-src/build_gekko.py`).
+- `pvp-lobby/` — Pure-Go native GUI lobby app (`SBX_PvP_Lobby.exe`, `CGO_ENABLED=0` via `mygo`) for **Local Hotseat 2P** and **2-PC GekkoNet UDP PvP** (Host = P1 Left, Guest = P2 Right, with JP 1.19 Original & EN 1.19 cross-play) featuring direct-to-battle launch, 1-click PvP DLL installer, live **Ping / Jitter / Input Delay (`0–15f`, in-game `F9`/`F10`) / Stalls** telemetry, synchronized **Custom Rulesets**, 6 presets, 39-character Team Builder, Banlist editor, secret simultaneous Rumble picks, and EX timing sync.
 - `tools/sbx/` — `GAMEDAT PAC2` archive tools, `EPA` image codec, `PJADV` script extractor/packer, multi-source reuse porter, validator, QC scanner, release zip builder, and Tier 1 + Tier 2 UI localization scripts (`tools/sbx/ui/`).
 - `work/sbx_extract/` — Pristine extracted v1.19 Japanese script (`gt_input/`, `metadata/`, `original/` — `1,201` rows across 2 scenes).
 - `work/sbx_trans/` — Active English translation JSONs (`gt_output/` — `1,201 / 1,201` translated: `886` ported from `TC_PSS`/`TC_Remaster`/`GoGo` + `315` newly translated SBX lines), `port_report.json`, `validation.json`, `worklist_summary.json`.
@@ -18,7 +20,8 @@ Non-destructive English translation patch for **Twinkle☆Crusaders -Starlit Bra
 ## Common Commands
 
 ```powershell
-# 1. Build 32-bit winmm.dll engine patch and verify SBXtream.exe hook signatures
+# 1. Build 32-bit GekkoNet.dll + winmm.dll and verify SBXtream.exe hook signatures
+python patch-src/build_gekko.py
 python patch-src/build.py
 python -m unittest discover -s tests -v
 
@@ -51,6 +54,10 @@ python tools/sbx/ui/pack_ui.py        # add --install to copy into game dir and 
 # 7. Test the cross-platform MyGo GUI patcher and build distributable patch zip (dist/TC_SBX_EN_Patch_v0.1.zip)
 go -C patcher test -v ./...
 python tools/sbx/build_patch.py --version v0.1
+
+# 8. Test and build the PC Networked PvP & Custom Rules Lobby GUI (pvp-lobby/SBX_PvP_Lobby.exe)
+go -C pvp-lobby test -v ./...
+$env:CGO_ENABLED="0"; go -C pvp-lobby build -ldflags="-H=windowsgui" -o SBX_PvP_Lobby.exe .
 ```
 
 ## Non-Destructive Deployment

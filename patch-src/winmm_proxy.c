@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "engine_patch.h"
+#include "pvp_mod.h"
 
 /* Process-local PJADV English text patch for SBXtream.exe via winmm.dll proxy.
  * Never modifies any game executable on disk. */
@@ -228,18 +229,51 @@ static void log_hex(const char *label, DWORD value) {
     log_text(digits); log_text("\r\n");
 }
 
+static BOOL wcs_ieq_ascii(const wchar_t *a, const wchar_t *b) {
+    while (*a && *b) {
+        wchar_t ca = *a, cb = *b;
+        if (ca >= L'A' && ca <= L'Z') ca = (wchar_t)(ca - L'A' + L'a');
+        if (cb >= L'A' && cb <= L'Z') cb = (wchar_t)(cb - L'A' + L'a');
+        if (ca != cb) return FALSE;
+        ++a; ++b;
+    }
+    return *a == 0 && *b == 0;
+}
+
 static BOOL supported_game(void) {
     BYTE *image = (BYTE *)GetModuleHandleW(NULL);
     IMAGE_DOS_HEADER *dos;
     IMAGE_NT_HEADERS32 *nt;
+    wchar_t exe_path[MAX_PATH];
+    DWORD len, base;
     if (!image) return FALSE;
     dos = (IMAGE_DOS_HEADER *)image;
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return FALSE;
     nt = (IMAGE_NT_HEADERS32 *)(image + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE) return FALSE;
+    /* Official SBXtream v1.19 (both Japanese Original 1.19 and EN-patched 1.19) */
     if (nt->FileHeader.TimeDateStamp == 0x51caac26 && nt->OptionalHeader.SizeOfImage == 0x450000)
         return TRUE;
+    /* Also allow repacked/NoDVD JP 1.19 SBXtream.exe variants (signature-checked before patching) */
+    len = GetModuleFileNameW(NULL, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        base = len;
+        while (base > 0 && exe_path[base - 1] != L'\\' && exe_path[base - 1] != L'/') --base;
+        if (wcs_ieq_ascii(exe_path + base, L"SBXtream.exe"))
+            return TRUE;
+    }
     return FALSE;
+}
+
+static BOOL dir_has_english_patch(const wchar_t *dir_prefix, DWORD dir_len) {
+    static const wchar_t en_dat[] = L"extendSBX_EN.dat";
+    wchar_t check[MAX_PATH];
+    DWORD i, attr;
+    if (dir_len + 17 >= MAX_PATH) return FALSE;
+    for (i = 0; i < dir_len; ++i) check[i] = dir_prefix[i];
+    for (i = 0; i < 17; ++i) check[dir_len + i] = en_dat[i];
+    attr = GetFileAttributesW(check);
+    return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0);
 }
 
 #define FORWARD(index) \
@@ -465,12 +499,29 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
     length = GetModuleFileNameW(NULL, path, MAX_PATH);
     while (length && path[length - 1] != L'\\') --length;
     if (length + 17 < MAX_PATH) {
-        for (index = 0; index < 17; ++index) path[length + index] = log_name[index];
-        log_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        wchar_t log_path[MAX_PATH];
+        for (index = 0; index < length; ++index) log_path[index] = path[index];
+        for (index = 0; index < 17; ++index) log_path[length + index] = log_name[index];
+        log_file = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
-    log_text("TC SBX winmm.dll English text engine patch loaded.\r\n");
-    if (!install_engine_patches(log_text, log_hex)) {
-        log_text("ERROR: install_engine_patches failed!\r\n");
+
+    {
+        char env_pvp_only[16];
+        BOOL pvp_only = (GetEnvironmentVariableA("SBX_PVP_ONLY", env_pvp_only, sizeof(env_pvp_only)) > 0 &&
+                         env_pvp_only[0] != '0');
+        BOOL has_en = dir_has_english_patch(path, length);
+
+        if (has_en && !pvp_only) {
+            log_text("TC SBX winmm.dll loaded (EN 1.19 patch + GekkoNet PvP mod).\r\n");
+            if (!install_engine_patches(log_text, log_hex)) {
+                log_text("ERROR: install_engine_patches failed!\r\n");
+            }
+        } else {
+            log_text("TC SBX winmm.dll loaded (Japanese Original 1.19 / PvP-only mode - EN text patch skipped).\r\n");
+        }
+    }
+    if (!install_pvp_mod(log_text, log_hex)) {
+        log_text("WARNING: install_pvp_mod failed!\r\n");
     }
     return TRUE;
 }

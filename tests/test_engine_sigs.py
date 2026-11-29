@@ -83,6 +83,44 @@ class TestSbxEngineHooks(unittest.TestCase):
         cg = (blr - 0x2A) + 5 + struct.unpack_from("<i", self.data, blr - 0x2A + 1)[0]
         self.assertEqual(self.base + cg, 0x0048FCC0)
 
+    def test_pvp_mod_signatures_and_call_targets(self):
+        pvp_src = (ROOT / "patch-src" / "pvp_mod.c").read_text(encoding="utf-8")
+        addrs = {}
+        for m in re.finditer(r"#define\s+(ADDR_\w+|FN_\w+)\s+0x([0-9A-Fa-f]+)u?", pvp_src):
+            addrs[m.group(1)] = int(m.group(2), 16)
+        sigs = {}
+        for m in re.finditer(r"static const BYTE (sig_\w+)\[\d+\]\s*=\s*\{([^}]+)\};", pvp_src):
+            sigs[m.group(1)] = bytes(int(x.strip(), 16) for x in m.group(2).split(",") if x.strip())
+
+        checks = [
+            ("sig_mutex_jne", addrs["ADDR_MUTEX_JNE"] - 5, None),
+            ("sig_winmain_tick", addrs["ADDR_WINMAIN_TICK"], addrs["FN_GET_FRAME_DT"]),
+            ("sig_rng_mod", addrs["ADDR_RNG_MOD"], None),
+            ("sig_direct_rand", addrs["ADDR_DIRECT_RAND_CALL"], addrs["ADDR_CRT_RAND"]),
+            ("sig_is_btl", addrs["ADDR_MAIN_IS_BTL_CALL"], addrs["FN_IS_BTL_ACTIVE"]),
+            ("sig_btl_upd", addrs["ADDR_MAIN_BTL_CALL"], addrs["FN_BTL_UPDATE"]),
+            ("sig_char_sel", addrs["ADDR_CHAR_SELECT_CALL"], addrs["FN_CHAR_SELECT_TICK"]),
+            ("sig_stage_sel", addrs["ADDR_STAGE_SELECT_CALL"], addrs["FN_STAGE_SELECT_TICK"]),
+            ("sig_vscpu_setup", addrs["ADDR_VSCPU_SETUP_CALL"], addrs["FN_BTL_SETUP"]),
+            ("sig_vscpu_init", addrs["ADDR_VSCPU_INIT_CALL"], addrs["FN_BTL_INIT1"]),
+            ("sig_cmd_dtor", addrs["ADDR_CMD_UI_DTOR_CALL"], addrs["FN_CMD_UI_DTOR"]),
+            ("sig_ex_gate1", addrs["ADDR_EX_GATE1_CALL"], addrs["FN_GET_ACTIVE_SIDE"]),
+            ("sig_ex_upd", addrs["ADDR_EX_UPDATE_CALL"], addrs["FN_EX_WIN_UPDATE"]),
+            ("sig_ex_gate2", addrs["ADDR_EX_GATE2_CALL"], addrs["FN_GET_ACTIVE_SIDE"]),
+            ("sig_unit_load_t", addrs["ADDR_UNIT_LOAD_TGT"], addrs["FN_BUILD_TGT_TEXTURE"]),
+            ("sig_tgt_sel_ini", addrs["ADDR_TGT_SEL_INIT"], addrs["FN_TGT_SEL_INIT"]),
+            ("sig_endscene_hk", addrs["ADDR_ENDSCENE_HOOK"], addrs["FN_D3D_UNBIND_TEX"]),
+        ]
+        for sig_name, va, expected_target in checks:
+            sig = sigs[sig_name]
+            off = va - self.base
+            actual = self.data[off : off + len(sig)]
+            self.assertEqual(actual, sig, f"{sig_name} mismatch at {hex(va)}")
+            if expected_target is not None:
+                self.assertEqual(actual[0], 0xE8)
+                target = va + 5 + struct.unpack_from("<i", actual, 1)[0]
+                self.assertEqual(target, expected_target, f"{sig_name} call target mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

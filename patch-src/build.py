@@ -30,6 +30,8 @@ command = [
     "/Fo" + str(output) + "\\",
     str(root / "winmm_proxy.c"),
     str(root / "engine_patch.c"),
+    str(root / "pvp_mod.c"),
+    str(root / "pvp_hud.c"),
     "/link",
     "/NODEFAULTLIB",
     "/ENTRY:DllMain@12",
