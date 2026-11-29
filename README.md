@@ -1,6 +1,21 @@
-# Twinkle☆Crusaders -Starlit Brave!! Xtream- (SBXtream) — English Translation Project
+# Twinkle☆Crusaders -Starlit Brave!! Xtream- (SBXtream) — English Translation & GekkoNet PvP Netplay Project
 
-Non-destructive English translation patch for **Twinkle☆Crusaders -Starlit Brave!! Xtream-** (PC v1.19, `SBXtream.exe` / `extendSBX119.dat`), built by reusing engine hooks, tools, glossaries, script translations, and pixel-identical UI assets from `TC_PSS` (with `TC_Remaster` and `Twinkle_Crusaders_GoGo` as secondary fallbacks).
+Non-destructive English translation patch and **GekkoNet-powered PC PvP Netplay + Custom Rules mod** for **Twinkle☆Crusaders -Starlit Brave!! Xtream-** (PC v1.19, `SBXtream.exe` / `extendSBX119.dat`), supporting both **English-Patched v1.19** and **Japanese Original v1.19** (including direct JP ↔ EN cross-play).
+
+## PC Networked PvP & Custom Rules (Powered by GekkoNet)
+
+- **GekkoNet Rollback Netcode Core ([HeatXD/GekkoNet](https://github.com/HeatXD/GekkoNet)):** Built as a standalone 32-bit `GekkoNet.dll` loaded dynamically by `winmm.dll` directly inside `SBXtream.exe`. Uses GekkoNet's P2P UDP transport (`gekko_default_adapter`), redundant input framing, automatic handshake/disconnect detection, configurable local input delay (`0–15f`), and built-in checksum desync verification (`GekkoSaveEvent` / `GekkoDesyncDetected`) running in GekkoNet's deterministic lockstep mode (`max_input_prediction_window = 0`) for SBXtream's closed-source battle engine.
+- **Live Ping & Input Delay Display:**
+  - **In-Game Direct3D9 HUD Overlay (`pvp_hud.c`):** Resource-free screen-space translucent pill rendered right before `IDirect3DDevice9::EndScene` showing color-coded live `PING`, `AVG`, `JIT`, `DLY`, and `STALLS` (with **`F9` / `F10`** hotkeys to adjust input delay live mid-match).
+  - **Lobby GUI Telemetry (`pvp-lobby/`):** Live header ping/delay badge, pre-match lobby RTT, live GekkoNet UDP metrics (`Ping`, `Avg`, `Jitter`, `Delay`, `Frames Ahead`, `Stalls`, `TX/RX KB/s`), and `−` / `+` live delay controls.
+- **Gameplay & Rules Features:**
+  - **Direct-to-Battle Launch:** Skips Title, Character Select, and Stage Select screens straight into battle with Team Builder rosters.
+  - **Canonical Sides + Local Hotseat 2P:** Host = Side 0 (Left), Guest = Side 1 (Right), plus 1-PC Local Hotseat 2P testing mode and optional multi-instance launch (`SBX_PVP_MULTI=1`).
+  - **Side-1 Battle UI Fixes:** Blits Side-1 acting nameplates into `BattleCommandPanel` and dynamically rebuilds target-select nameplates/bar colors for Side-1 turns.
+  - **Secret Simultaneous Rumble & EX Sync:** Both players pick Rumble leaders simultaneously without revealing choices, and EX timing windows replay on the exact trigger frame.
+  - **Custom Rulesets:** Synchronized presets (`Standard 15-Cost`, `Turbo EX Blitz`, `Sudden Death`, `No-Unison 1v1`, `High-Cost Chaos`, `Vanilla 5v5`), HP/EP/damage/speed/stun/time/stage/BGM overrides, 39-character Team Builder, and Banlist.
+- **Japanese Original v1.19 Support:** `winmm.dll` auto-detects `extendSBX_EN.dat` (or `SBX_PVP_ONLY=1`), skipping the English text engine patch on untouched Japanese Original v1.19 installs while keeping full PvP, GekkoNet, Custom Rules, and D3D9 HUD support. `SBX_PvP_Lobby.exe` includes a 1-click **Install PvP DLLs** button for both JP Original 1.19 and EN 1.19 folders.
+- **Zero Impact on Normal Play:** Single-player Story, Brave Mode, and unarmed `VS CPU` remain completely untouched.
 
 ## Workspace Layout
 
