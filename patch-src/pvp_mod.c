@@ -78,7 +78,19 @@
 #define ADDR_BG_LAYOUT_LOAD   0x004A9450u
 #define ADDR_BG_LAYOUT_TICK   0x004A99DEu
 #define ADDR_LOAD_SCREEN_CALL 0x004C54B6u
-#define ADDR_RESULT_INIT_CALL 0x004C8D39u
+#define ADDR_HP0_INIT_CALL     0x004B721Du
+#define ADDR_HP1_INIT_CALL     0x004B726Du
+#define ADDR_STUN0_INIT_CALL   0x004B72B6u
+#define ADDR_STUN1_INIT_CALL   0x004B7300u
+#define ADDR_EX_INIT_CALL      0x004B737Eu
+#define ADDR_CHIP_INIT_CALL    0x004B73D8u
+#define ADDR_LOAD_DONE_CALL    0x004C552Du
+#define ADDR_RMB_BANNER1       0x004C7342u
+#define ADDR_RMB_BANNER2       0x004C73C0u
+#define ADDR_RMB_BANNER3       0x004C73D5u
+#define ADDR_RMB_BANNER4       0x004C73FEu
+#define ADDR_RESULT_CHARA_CALL 0x004C8C9Au
+#define ADDR_RESULT_INIT_CALL  0x004C8D39u
 #define ADDR_TGT_SEL_INIT     0x004D7E26u
 #define ADDR_ENDSCENE_HOOK    0x0044D030u
 
@@ -116,6 +128,7 @@
 #define FN_UNIT_GET_ATK_FLAG  0x00498260u
 #define FN_UNIT_FINALIZE_RMB  0x00497E00u
 #define FN_BTL_CLEAR_QUEUE    0x004DC3B0u
+#define FN_BTL_PUSH_QUEUE     0x004DC3F0u
 #define FN_BTL_ANIM_TICK      0x004DCB40u
 #define FN_GET_STAGE_PARAM    0x004A5FD0u
 #define FN_LOAD_EPA           0x0045BC40u
@@ -135,6 +148,13 @@
 #define FN_BG_ART_CREATE      0x0049D280u
 #define FN_BG_ART_SET_POS     0x0049D1A0u
 #define FN_BG_LAYOUT          0x0049D6E0u
+#define FN_HUD_HP_INIT        0x004BF100u
+#define FN_HUD_STUN_INIT      0x004C3AC0u
+#define FN_HUD_EX_INIT        0x004BE490u
+#define FN_HUD_CHIP_INIT      0x00499910u
+#define FN_IS_LOAD_DONE       0x004C46E0u
+#define FN_PLAY_BANNER        0x004A42B0u
+#define FN_RESULT_CHARA_INIT  0x004C48C0u
 #define FN_RESULT_INIT        0x004CAD70u
 #define FN_GET_SIDE_HP        0x004A6400u
 #define FN_GET_SIDE_EX        0x004A6500u
@@ -152,13 +172,14 @@
 #define GLOB_BATTLE_ATLAS     ((BYTE *const *)0x00839128u)
 #define GLOB_CHARA_NAME_EPA   ((const char *const *)0x005ABB04u)
 #define GLOB_NAME_RECTS_PP    ((const int *const *const *)0x005B1F04u)
-#define GLOB_FRIEND_CHARA_CNT ((const DWORD *)0x00818804u)
-#define GLOB_ENEMY_CHARA_CNT  ((const DWORD *)0x00818808u)
+#define GLOB_FRIEND_CHARA_CNT ((DWORD *)0x00818804u)
+#define GLOB_ENEMY_CHARA_CNT  ((DWORD *)0x00818808u)
 #define GLOB_FRIEND_UNIT_CNT  ((const DWORD *)0x0081880Cu)
 #define GLOB_ENEMY_UNIT_CNT   ((const DWORD *)0x00818810u)
 #define GLOB_FRIEND_UNITS     ((void *const *)0x00806994u)
 #define GLOB_ENEMY_UNITS      ((void *const *)0x008069BCu)
-#define GLOB_ENEMY_CHARAS     ((void *const *)0x00806A0Cu)
+#define GLOB_FRIEND_CHARAS    ((void **)0x008069E4u)
+#define GLOB_ENEMY_CHARAS     ((void **)0x00806A0Cu)
 #define GLOB_EX_WINDOW        ((void *volatile *)0x0083A280u)
 #define GLOB_BTL_CLICK_SKIP   ((volatile BYTE  *)0x0083A284u)
 #define GLOB_LOADER_TID       ((const volatile DWORD *)0x0083A28Cu)
@@ -584,6 +605,7 @@ static BOOL         g_in_visual_only = FALSE;
 static BOOL         g_btl_anim_tick_ok = FALSE;
 static BOOL         g_cmd_ui_fns_ok = FALSE;
 static BOOL         g_p2_win_result = FALSE;
+static BOOL         g_p1_win_defeat = FALSE;
 static BOOL         g_speed_saved = FALSE;
 static DWORD        g_saved_battle_speed = 50u;
 static DWORD        g_saved_option_flags = 0u;
@@ -949,6 +971,7 @@ typedef void  (__fastcall *fn_unit_prep_atk_t)(void *, void *, int);
 typedef DWORD (__fastcall *fn_unit_get_atk_flag_t)(void *, void *, int);
 typedef void  (__fastcall *fn_unit_finalize_rmb_t)(void *, void *);
 typedef void  (__cdecl *fn_btl_clear_queue_t)(void);
+typedef void  (__cdecl *fn_btl_push_queue_t)(DWORD);
 typedef DWORD (__cdecl *fn_get_stage_param_t)(int, int);
 typedef void *(__cdecl *fn_load_epa_t)(const char *, int);
 typedef void  (__cdecl *fn_free_epa_t)(void *);
@@ -967,6 +990,11 @@ typedef BYTE  (__cdecl *fn_load_screen_init_t)(BYTE *);
 typedef void *(__cdecl *fn_bg_art_create_t)(const char *, const char *, const char *, const char *, int);
 typedef void  (__fastcall *fn_bg_art_set_pos_t)(void *, void *, int, int);
 typedef void  (__cdecl *fn_bg_layout_t)(int, DWORD);
+typedef void  (__fastcall *fn_hud_bar_init_t)(void *, void *, DWORD, DWORD, DWORD);
+typedef void  (__fastcall *fn_hud_chip_init_t)(void *, void *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+typedef BYTE  (__cdecl *fn_is_load_done_t)(void);
+typedef void  (__cdecl *fn_play_banner_t)(DWORD, DWORD, DWORD);
+typedef void  (__cdecl *fn_result_chara_init_t)(void);
 typedef void  (__cdecl *fn_result_init_t)(DWORD, int, DWORD, DWORD, DWORD, DWORD);
 typedef DWORD (__cdecl *fn_get_side_stat_t)(int);
 
@@ -1915,6 +1943,7 @@ static BYTE __cdecl detour_vscpu_battle_setup(const char *stage_name, DWORD mode
         g_net_ex.valid = FALSE;
         g_battle_end_sent = FALSE;
         g_p2_win_result = FALSE;
+        g_p1_win_defeat = FALSE;
         g_last_winner = -1;
         g_post_menu_active = FALSE;
         g_hud.post_menu_visible = FALSE;
@@ -2102,6 +2131,123 @@ static void __cdecl detour_bg_layout(int flag, DWORD count) {
         count = *GLOB_FRIEND_CHARA_CNT;
     }
     ((fn_bg_layout_t)FN_BG_LAYOUT)(flag, count);
+}
+
+/* Hooks at 0x004B721D..0x004B73D8 (Battle HUD object Init calls):
+ * In vanilla SBXtream.exe, Side 0 always renders on the Bottom ("PLAYER") and
+ * Side 1 always renders on the Top ("ENEMY"). On Guest (2P, Side 1), flip the
+ * visual side parameter (side ^= 1) when initializing HP, Stun, EX, and
+ * Timeline Chip objects so Guest's own team appears on Bottom ("PLAYER") and
+ * Host's team appears on Top ("ENEMY"), without altering simulation arrays. */
+static void __fastcall detour_hud_hp_init(void *obj, void *edx_unused, DWORD side, DWORD z_order, DWORD max_hp) {
+    (void)edx_unused;
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) side ^= 1u;
+    ((fn_hud_bar_init_t)FN_HUD_HP_INIT)(obj, NULL, side, z_order, max_hp);
+}
+
+static void __fastcall detour_hud_stun_init(void *obj, void *edx_unused, DWORD side, DWORD z_order, DWORD max_stun) {
+    (void)edx_unused;
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) side ^= 1u;
+    ((fn_hud_bar_init_t)FN_HUD_STUN_INIT)(obj, NULL, side, z_order, max_stun);
+}
+
+static void __fastcall detour_hud_ex_init(void *obj, void *edx_unused, DWORD side, DWORD z_order, DWORD max_ex) {
+    (void)edx_unused;
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) side ^= 1u;
+    ((fn_hud_bar_init_t)FN_HUD_EX_INIT)(obj, NULL, side, z_order, max_ex);
+}
+
+static void __fastcall detour_hud_chip_init(
+    void *obj, void *edx_unused, DWORD side, DWORD slot, DWORD a3, DWORD a4, DWORD a5, DWORD a6) {
+    (void)edx_unused;
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) side ^= 1u;
+    ((fn_hud_chip_init_t)FN_HUD_CHIP_INIT)(obj, NULL, side, slot, a3, a4, a5, a6);
+}
+
+/* Forward declaration for loading-screen handshake helper */
+static void gekko_poll_handshake_only(void);
+
+/* Hook at 0x004C552D (BattleState 0x01 loading completion check 0x004C46E0):
+ * Once local disk loading finishes, start GekkoNet and keep the Loading Screen
+ * displayed until BOTH peers have finished loading and completed the GekkoNet
+ * UDP sync handshake, so the match starts simultaneously on both windows. */
+static BYTE __cdecl detour_is_load_done(void) {
+    BYTE done = ((fn_is_load_done_t)FN_IS_LOAD_DONE)();
+    if (!done) return 0;
+    if (g_pvp_in_battle && (g_pvp_mode == PVP_NET_HOST || g_pvp_mode == PVP_NET_GUEST)) {
+        if (g_gk_deferred_start) {
+            g_gk_deferred_start = FALSE;
+            g_load_rng_seeded = FALSE;
+            g_rng_state = g_cfg.seed ? g_cfg.seed : 0x1337C0DEu;
+            g_rng_calls = 0;
+            g_rng_seeded = TRUE;
+            if (g_log) {
+                char bmsg[128];
+                int bp = 0;
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), "PvP: load-screen barrier st=");
+                bp = pvp_append_uint(bmsg, bp, sizeof(bmsg), *GLOB_BATTLE_STATE);
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), " load_rng=");
+                bp = pvp_append_uint(bmsg, bp, sizeof(bmsg), g_load_rng_calls);
+                bp = pvp_append_str(bmsg, bp, sizeof(bmsg), "\r\n");
+                g_log(bmsg);
+            }
+            gekko_session_start();
+        }
+        if (g_gk_active && !g_gk_started && !g_net_aborted) {
+            gekko_poll_handshake_only();
+            if (!g_gk_started && !g_net_aborted) {
+                return 0; /* stay on Loading Screen until remote peer finishes loading */
+            }
+        }
+    }
+    return 1;
+}
+
+/* Hooks at 0x004C7342, 0x004C73C0, 0x004C73D5, 0x004C73FE (Rumble WIN/LOSE
+ * result banners 0x004A42B0):
+ * Vanilla 0x004C7334..0x004C7413 always judges Rumble WIN (5/15, SE 0x0A) vs
+ * LOSE (6/16, SE 0x0C) from Side 0's perspective. On Guest (2P, Side 1), swap
+ * WIN <-> LOSE banners and sound effects so the Rumble winner sees WIN and the
+ * loser sees LOSE (including Reflect reversals; DRAW=7 stays unchanged). */
+static void __cdecl detour_rumble_banner(DWORD banner_id, DWORD z_layer, DWORD se_id) {
+    if (g_pvp_in_battle && g_pvp_mode == PVP_NET_GUEST) {
+        if (banner_id == 5u)       banner_id = 6u;
+        else if (banner_id == 6u)  banner_id = 5u;
+        else if (banner_id == 15u) banner_id = 16u;
+        else if (banner_id == 16u) banner_id = 15u;
+
+        if (se_id == 0x0Au)        se_id = 0x0Cu;
+        else if (se_id == 0x0Cu)   se_id = 0x0Au;
+    }
+    ((fn_play_banner_t)FN_PLAY_BANNER)(banner_id, z_layer, se_id);
+}
+
+/* Hook at 0x004C8C9A (BattleState 0x0F Victory/MVP portrait loader 0x004C48C0):
+ * Vanilla 0x004C48C0 calls GetCharaInfo(0, ...) to sort and display Side 0's
+ * team behind the Result screen. When 2P (Side 1) won, temporarily swap Side 0
+ * and Side 1 character pointer tables/counts so Side 1's team & MVP appear. */
+static void __cdecl detour_result_chara_init(void) {
+    if (g_pvp_in_battle && g_p2_win_result) {
+        DWORD tmp_cnt = *GLOB_FRIEND_CHARA_CNT;
+        void *tmp_arr[10];
+        int i;
+        *GLOB_FRIEND_CHARA_CNT = *GLOB_ENEMY_CHARA_CNT;
+        *GLOB_ENEMY_CHARA_CNT = tmp_cnt;
+        for (i = 0; i < 10; ++i) {
+            tmp_arr[i] = GLOB_FRIEND_CHARAS[i];
+            GLOB_FRIEND_CHARAS[i] = GLOB_ENEMY_CHARAS[i];
+            GLOB_ENEMY_CHARAS[i] = tmp_arr[i];
+        }
+        ((fn_result_chara_init_t)FN_RESULT_CHARA_INIT)();
+        *GLOB_ENEMY_CHARA_CNT = *GLOB_FRIEND_CHARA_CNT;
+        *GLOB_FRIEND_CHARA_CNT = tmp_cnt;
+        for (i = 0; i < 10; ++i) {
+            GLOB_ENEMY_CHARAS[i] = GLOB_FRIEND_CHARAS[i];
+            GLOB_FRIEND_CHARAS[i] = tmp_arr[i];
+        }
+        return;
+    }
+    ((fn_result_chara_init_t)FN_RESULT_CHARA_INIT)();
 }
 
 /* Hook at 0x004C8D39 (BattleState 0x0F Result & Ranking setup 0x004CAD70):
@@ -2503,6 +2649,41 @@ static void gekko_poll_delay_controls(void) {
     }
 }
 
+/* Polls the GekkoNet UDP sync handshake while still on the Loading Screen
+ * (BattleState 0x01) WITHOUT submitting Frame-0 local input yet, so both peers
+ * stay on the Loading Screen until both finish loading and handshake cleanly. */
+static void gekko_poll_handshake_only(void) {
+    int scount = 0, gcount = 0, i;
+    GekkoSessionEvent **sev;
+    if (!g_gk_active || !g_gk_session || !g_gk.loaded || g_gk_started) return;
+    gekko_poll_delay_controls();
+    if (g_gk.network_poll) g_gk.network_poll(g_gk_session);
+    g_gk.update_session(g_gk_session, &gcount);
+    sev = g_gk.session_events(g_gk_session, &scount);
+    for (i = 0; i < scount; ++i) {
+        GekkoSessionEvent *e = sev[i];
+        if (!e) continue;
+        if (e->type == GEKKO_SEV_PLAYER_SYNCING) {
+            g_hud.sync_cur = (int)e->data.syncing.current;
+            g_hud.sync_max = (int)e->data.syncing.max;
+        } else if (e->type == GEKKO_SEV_PLAYER_CONNECTED) {
+            g_hud.connected = TRUE;
+        } else if (e->type == GEKKO_SEV_SESSION_STARTED) {
+            g_gk_started = TRUE;
+            g_hud.connected = TRUE;
+            gekko_publish_stats(TRUE);
+            if (g_log) g_log("PvP: GekkoNet session started on loading screen (both peers loaded).\r\n");
+        } else if (e->type == GEKKO_SEV_PLAYER_DISCONNECTED) {
+            g_hud.disconnected = TRUE;
+            g_hud.connected = FALSE;
+            g_net_aborted = TRUE;
+            gekko_publish_stats(TRUE);
+            if (g_log) g_log("PvP: GekkoNet remote peer disconnected during load sync.\r\n");
+        }
+    }
+    gekko_publish_stats(FALSE);
+}
+
 /* Advances the GekkoNet session by 1 tick; returns TRUE if a confirmed
  * GekkoAdvanceEvent fired on this tick (so lockstep simulation may advance). */
 static BOOL gekko_step_frame(void) {
@@ -2544,11 +2725,13 @@ static BOOL gekko_step_frame(void) {
             gekko_publish_stats(TRUE);
             if (g_log) g_log("PvP: GekkoNet session started (UDP lockstep synced).\r\n");
         } else if (e->type == GEKKO_SEV_PLAYER_DISCONNECTED) {
-            g_hud.disconnected = TRUE;
-            g_hud.connected = FALSE;
-            g_net_aborted = TRUE;
-            gekko_publish_stats(TRUE);
-            if (g_log) g_log("PvP: GekkoNet remote peer disconnected.\r\n");
+            if (*GLOB_BATTLE_STATE < 0x0Eu) {
+                g_hud.disconnected = TRUE;
+                g_hud.connected = FALSE;
+                g_net_aborted = TRUE;
+                gekko_publish_stats(TRUE);
+                if (g_log) g_log("PvP: GekkoNet remote peer disconnected.\r\n");
+            }
         } else if (e->type == GEKKO_SEV_DESYNC_DETECTED) {
             g_hud.desynced = TRUE;
             gekko_publish_stats(TRUE);
@@ -3656,8 +3839,10 @@ static DWORD __cdecl detour_battle_update(int dt) {
                     DWORD r = ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
                     ui = *GLOB_CMD_UI;
                     if (ui && g_local_side == 1 && !g_guest_rumble_switched) {
-                        /* Switch Guest directly to Side 1 Rumble Leader Select (state 8) */
-                        ((fn_cmd_ui_open_leader_t)FN_CMD_UI_OPEN_LEADER)(ui, NULL, 1, 0);
+                        /* Switch Guest directly to Side 1 Rumble Leader Select (state 8).
+                         * FN_CMD_UI_OPEN_LEADER(ui, is_friend, update_panel): 0 = Side 1 (Enemy),
+                         * 1 = refresh BattleCommandPanel with Side 1's Rumble candidates. */
+                        ((fn_cmd_ui_open_leader_t)FN_CMD_UI_OPEN_LEADER)(ui, NULL, 0, 1);
                         ((fn_cmd_ui_set_state_t)FN_CMD_UI_SET_STATE)(ui, NULL, 8);
                         g_guest_rumble_switched = TRUE;
                     }
@@ -3782,17 +3967,39 @@ static DWORD __cdecl detour_battle_update(int dt) {
         *GLOB_BTL_CLICK_SKIP = 0;
     }
 
-    /* Report battle outcomes & show 2P Victory/Result/Ranking when Side 1 wins in PvP */
+    /* Report battle outcomes and show each player their own Win/Lose screen:
+     * - Online PvP: winner gets Victory Result & Ranking (0x0F) with their own
+     *   team & stats; loser gets Defeat (0x10).
+     * - Local Hotseat / Replay: redirect 2P win (0x10) to Result & Ranking (0x0F)
+     *   with Side 1's team & stats. */
     if (g_pvp_in_battle) {
-        if (st == 0x0F && !g_p2_win_result) {
+        if (st == 0x0E) {
+            /* Match is already decided at KO transition (0x0E): stop GekkoNet
+             * cleanly before 0x0F/0x10 so neither peer sees a false disconnect. */
+            if (g_gk_active) gekko_session_stop();
+        } else if (st == 0x0F && !g_p2_win_result) {
             notify_battle_end(0); /* Side 0 (Host/P1) wins */
             if (g_gk_active) gekko_session_stop();
-        } else if (st == 0x10) {
+            if (g_pvp_mode == PVP_NET_GUEST) {
+                /* Guest (P2) lost -> push Defeat queue (0x27, 0x28, 0x29) and
+                 * enter BattleState 0x10 (matches 0x004C8A66..0x004C8A83). */
+                fn_btl_push_queue_t push_q = (fn_btl_push_queue_t)FN_BTL_PUSH_QUEUE;
+                g_p1_win_defeat = TRUE;
+                ((fn_btl_clear_queue_t)FN_BTL_CLEAR_QUEUE)();
+                push_q(0x27u);
+                push_q(0x28u);
+                push_q(0x29u);
+                *GLOB_BATTLE_STATE = 0x10u;
+                return 0;
+            }
+        } else if (st == 0x10 && !g_p1_win_defeat) {
             notify_battle_end(1); /* Side 1 (Guest/P2) wins */
             if (g_gk_active) gekko_session_stop();
-            if (g_pvp_mode != PVP_OFF && g_pvp_mode != PVP_VS_CPU) {
-                /* Redirect 2P win from vanilla Defeat (0x10) to Result & Ranking (0x0F)
-                 * with Side 1's stats injected by detour_result_screen_init(). */
+            if (g_pvp_mode == PVP_NET_GUEST ||
+                g_pvp_mode == PVP_LOCAL_HOTSEAT ||
+                g_pvp_mode == PVP_REPLAY) {
+                /* Winner (P2 on Guest, or 2P in Hotseat/Replay) -> show Victory
+                 * Result & Ranking (0x0F) with Side 1's characters & stats. */
                 g_p2_win_result = TRUE;
                 ((fn_btl_clear_queue_t)FN_BTL_CLEAR_QUEUE)();
                 *GLOB_BATTLE_STATE = 0x0Fu;
@@ -3814,6 +4021,111 @@ static DWORD __cdecl detour_battle_update(int dt) {
         res = ((fn_btl_update_t)FN_BTL_UPDATE)(dt);
         g_in_sim_step = FALSE;
         return res;
+    }
+}
+
+/* ---------- Crash / Exit Diagnostics ---------- */
+
+static volatile LONG g_crash_logs = 0;
+
+static void diag_log_kv_hex(char *buf, int *pos, int cap, const char *k, DWORD v) {
+    *pos = pvp_append_str(buf, *pos, cap, k);
+    *pos = pvp_append_hex(buf, *pos, cap, v);
+}
+
+static LONG CALLBACK pvp_vectored_crash_logger(EXCEPTION_POINTERS *ep) {
+    DWORD code;
+    if (!ep || !ep->ExceptionRecord || !ep->ContextRecord || !g_log) return EXCEPTION_CONTINUE_SEARCH;
+    code = ep->ExceptionRecord->ExceptionCode;
+    if (code != 0xC0000005u && code != 0xC000001Du && code != 0xC0000094u &&
+        code != 0xC00000FDu && code != 0xC0000096u && code != 0xC0000409u &&
+        code != 0xC0000374u && code != 0xC000008Cu) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (InterlockedIncrement(&g_crash_logs) > 6) return EXCEPTION_CONTINUE_SEARCH;
+    {
+        CONTEXT *c = ep->ContextRecord;
+        char buf[512];
+        char mod_name[MAX_PATH];
+        HMODULE mod = NULL;
+        int pos = 0;
+        DWORD i, found = 0;
+        DWORD *sp = (DWORD *)(UINT_PTR)c->Esp;
+
+        mod_name[0] = 0;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCSTR)(UINT_PTR)c->Eip, &mod) && mod) {
+            GetModuleFileNameA(mod, mod_name, MAX_PATH);
+        }
+
+        pos = pvp_append_str(buf, pos, sizeof(buf), "PvP: CRASH code=");
+        pos = pvp_append_hex(buf, pos, sizeof(buf), code);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " eip=", c->Eip);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " mod_base=", (DWORD)(UINT_PTR)mod);
+        if (code == 0xC0000005u && ep->ExceptionRecord->NumberParameters >= 2) {
+            diag_log_kv_hex(buf, &pos, sizeof(buf), " rw=", (DWORD)ep->ExceptionRecord->ExceptionInformation[0]);
+            diag_log_kv_hex(buf, &pos, sizeof(buf), " addr=", (DWORD)ep->ExceptionRecord->ExceptionInformation[1]);
+        }
+        pos = pvp_append_str(buf, pos, sizeof(buf), " tid=");
+        pos = pvp_append_uint(buf, pos, sizeof(buf), GetCurrentThreadId());
+        pos = pvp_append_str(buf, pos, sizeof(buf), (GetCurrentThreadId() == g_main_tid) ? "(main)" : "(other)");
+        pos = pvp_append_str(buf, pos, sizeof(buf), " f=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), g_gk_frame);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " st=");
+        pos = pvp_append_uint(buf, pos, sizeof(buf), *GLOB_BATTLE_STATE);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " mode=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), g_pvp_mode);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " mod=");
+        pos = pvp_append_str(buf, pos, sizeof(buf), mod_name);
+        pos = pvp_append_str(buf, pos, sizeof(buf), "\r\n");
+        g_log(buf);
+
+        pos = 0;
+        diag_log_kv_hex(buf, &pos, sizeof(buf), "PvP: CRASH regs eax=", c->Eax);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " ebx=", c->Ebx);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " ecx=", c->Ecx);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " edx=", c->Edx);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " esi=", c->Esi);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " edi=", c->Edi);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " ebp=", c->Ebp);
+        diag_log_kv_hex(buf, &pos, sizeof(buf), " esp=", c->Esp);
+        pos = pvp_append_str(buf, pos, sizeof(buf), "\r\n");
+        g_log(buf);
+
+        /* Scan the top of the stack for return addresses inside SBXtream.exe .text */
+        if (code != 0xC00000FDu && sp) {
+            pos = pvp_append_str(buf, 0, sizeof(buf), "PvP: CRASH stack");
+            for (i = 0; i < 96 && found < 16; ++i) {
+                DWORD v = sp[i];
+                if (v >= 0x00401000u && v < 0x00521000u) {
+                    diag_log_kv_hex(buf, &pos, sizeof(buf), " ", v);
+                    ++found;
+                }
+            }
+            pos = pvp_append_str(buf, pos, sizeof(buf), "\r\n");
+            g_log(buf);
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void pvp_on_process_detach(BOOL process_exiting) {
+    if (!g_log) return;
+    {
+        char buf[192];
+        int pos = 0;
+        pos = pvp_append_str(buf, pos, sizeof(buf), "PvP: PROCESS_DETACH exiting=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), process_exiting ? 1 : 0);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " f=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), g_gk_frame);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " st=");
+        pos = pvp_append_uint(buf, pos, sizeof(buf), *GLOB_BATTLE_STATE);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " mode=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), g_pvp_mode);
+        pos = pvp_append_str(buf, pos, sizeof(buf), " crashes=");
+        pos = pvp_append_int(buf, pos, sizeof(buf), (INT32)g_crash_logs);
+        pos = pvp_append_str(buf, pos, sizeof(buf), "\r\n");
+        g_log(buf);
     }
 }
 
@@ -3840,6 +4152,18 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     static const BYTE sig_bg_lay_ld[5]   = { 0xE8, 0x8B, 0x42, 0xFF, 0xFF };
     static const BYTE sig_bg_lay_tk[5]   = { 0xE8, 0xFD, 0x3C, 0xFF, 0xFF };
     static const BYTE sig_load_scr[5]    = { 0xE8, 0x35, 0xCF, 0xFD, 0xFF };
+    static const BYTE sig_hp0_init[5]    = { 0xE8, 0xDE, 0x7E, 0x00, 0x00 };
+    static const BYTE sig_hp1_init[5]    = { 0xE8, 0x8E, 0x7E, 0x00, 0x00 };
+    static const BYTE sig_stun0_init[5]  = { 0xE8, 0x05, 0xC8, 0x00, 0x00 };
+    static const BYTE sig_stun1_init[5]  = { 0xE8, 0xBB, 0xC7, 0x00, 0x00 };
+    static const BYTE sig_ex_init[5]     = { 0xE8, 0x0D, 0x71, 0x00, 0x00 };
+    static const BYTE sig_chip_init[5]   = { 0xE8, 0x33, 0x25, 0xFE, 0xFF };
+    static const BYTE sig_load_done[5]   = { 0xE8, 0xAE, 0xF1, 0xFF, 0xFF };
+    static const BYTE sig_rmb_ban1[5]    = { 0xE8, 0x69, 0xCF, 0xFD, 0xFF };
+    static const BYTE sig_rmb_ban2[5]    = { 0xE8, 0xEB, 0xCE, 0xFD, 0xFF };
+    static const BYTE sig_rmb_ban3[5]    = { 0xE8, 0xD6, 0xCE, 0xFD, 0xFF };
+    static const BYTE sig_rmb_ban4[5]    = { 0xE8, 0xAD, 0xCE, 0xFD, 0xFF };
+    static const BYTE sig_res_chara[5]   = { 0xE8, 0x21, 0xBC, 0xFF, 0xFF };
     static const BYTE sig_res_init[5]    = { 0xE8, 0x32, 0x20, 0x00, 0x00 };
     static const BYTE sig_tgt_sel_ini[5] = { 0xE8, 0x45, 0xE7, 0xFF, 0xFF };
     static const BYTE sig_endscene_hk[5] = { 0xE8, 0xAB, 0x0E, 0xFE, 0xFF };
@@ -3858,6 +4182,7 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
     g_log = log_fn;
     g_log_hex = log_hex_fn;
 
+    AddVectoredExceptionHandler(0, pvp_vectored_crash_logger);
     InitializeCriticalSection(&g_lock);
     g_lock_init = TRUE;
 
@@ -3953,6 +4278,34 @@ BOOL install_pvp_mod(void (*log_fn)(const char *), void (*log_hex_fn)(const char
         pvp_patch_rel32_call((BYTE *)ADDR_BG_ART_CREATE, (void *)(UINT_PTR)detour_bg_art_create);
         pvp_patch_rel32_call((BYTE *)ADDR_BG_LAYOUT_LOAD, (void *)(UINT_PTR)detour_bg_layout);
         pvp_patch_rel32_call((BYTE *)ADDR_BG_LAYOUT_TICK, (void *)(UINT_PTR)detour_bg_layout);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_HP0_INIT_CALL, sig_hp0_init, sizeof(sig_hp0_init)) &&
+        pvp_match_bytes((const BYTE *)ADDR_HP1_INIT_CALL, sig_hp1_init, sizeof(sig_hp1_init)) &&
+        pvp_match_bytes((const BYTE *)ADDR_STUN0_INIT_CALL, sig_stun0_init, sizeof(sig_stun0_init)) &&
+        pvp_match_bytes((const BYTE *)ADDR_STUN1_INIT_CALL, sig_stun1_init, sizeof(sig_stun1_init)) &&
+        pvp_match_bytes((const BYTE *)ADDR_EX_INIT_CALL, sig_ex_init, sizeof(sig_ex_init)) &&
+        pvp_match_bytes((const BYTE *)ADDR_CHIP_INIT_CALL, sig_chip_init, sizeof(sig_chip_init))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_HP0_INIT_CALL, (void *)(UINT_PTR)detour_hud_hp_init);
+        pvp_patch_rel32_call((BYTE *)ADDR_HP1_INIT_CALL, (void *)(UINT_PTR)detour_hud_hp_init);
+        pvp_patch_rel32_call((BYTE *)ADDR_STUN0_INIT_CALL, (void *)(UINT_PTR)detour_hud_stun_init);
+        pvp_patch_rel32_call((BYTE *)ADDR_STUN1_INIT_CALL, (void *)(UINT_PTR)detour_hud_stun_init);
+        pvp_patch_rel32_call((BYTE *)ADDR_EX_INIT_CALL, (void *)(UINT_PTR)detour_hud_ex_init);
+        pvp_patch_rel32_call((BYTE *)ADDR_CHIP_INIT_CALL, (void *)(UINT_PTR)detour_hud_chip_init);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_LOAD_DONE_CALL, sig_load_done, sizeof(sig_load_done))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_LOAD_DONE_CALL, (void *)(UINT_PTR)detour_is_load_done);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_RMB_BANNER1, sig_rmb_ban1, sizeof(sig_rmb_ban1)) &&
+        pvp_match_bytes((const BYTE *)ADDR_RMB_BANNER2, sig_rmb_ban2, sizeof(sig_rmb_ban2)) &&
+        pvp_match_bytes((const BYTE *)ADDR_RMB_BANNER3, sig_rmb_ban3, sizeof(sig_rmb_ban3)) &&
+        pvp_match_bytes((const BYTE *)ADDR_RMB_BANNER4, sig_rmb_ban4, sizeof(sig_rmb_ban4))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_RMB_BANNER1, (void *)(UINT_PTR)detour_rumble_banner);
+        pvp_patch_rel32_call((BYTE *)ADDR_RMB_BANNER2, (void *)(UINT_PTR)detour_rumble_banner);
+        pvp_patch_rel32_call((BYTE *)ADDR_RMB_BANNER3, (void *)(UINT_PTR)detour_rumble_banner);
+        pvp_patch_rel32_call((BYTE *)ADDR_RMB_BANNER4, (void *)(UINT_PTR)detour_rumble_banner);
+    }
+    if (pvp_match_bytes((const BYTE *)ADDR_RESULT_CHARA_CALL, sig_res_chara, sizeof(sig_res_chara))) {
+        pvp_patch_rel32_call((BYTE *)ADDR_RESULT_CHARA_CALL, (void *)(UINT_PTR)detour_result_chara_init);
     }
     if (pvp_match_bytes((const BYTE *)ADDR_RESULT_INIT_CALL, sig_res_init, sizeof(sig_res_init))) {
         pvp_patch_rel32_call((BYTE *)ADDR_RESULT_INIT_CALL, (void *)(UINT_PTR)detour_result_screen_init);

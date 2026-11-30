@@ -481,6 +481,13 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved) {
     const wchar_t dll_name[] = L"\\winmm.dll";
     const wchar_t log_name[] = L"tc_sbx_patch.log";
     (void)reserved;
+    if (reason == DLL_PROCESS_DETACH) {
+        if (log_file != INVALID_HANDLE_VALUE) {
+            pvp_on_process_detach(reserved != NULL);
+            FlushFileBuffers(log_file);
+        }
+        return TRUE;
+    }
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
     DisableThreadLibraryCalls(module);
 
