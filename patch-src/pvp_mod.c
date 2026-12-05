@@ -745,6 +745,8 @@ typedef float (__cdecl *fn_gekko_frames_ahead_t)(GekkoSession *);
 typedef void (__cdecl *fn_gekko_network_stats_t)(GekkoSession *, int, GekkoNetworkStats *);
 typedef void (__cdecl *fn_gekko_rollback_stats_t)(GekkoSession *, GekkoRollbackStats *);
 typedef void (__cdecl *fn_gekko_network_poll_t)(GekkoSession *);
+typedef void (__cdecl *fn_gekko_log_callback_t)(int, const char *);
+typedef void (__cdecl *fn_gekko_set_log_callback_t)(fn_gekko_log_callback_t);
 
 typedef SHORT (WINAPI *fn_get_async_key_state_t)(int);
 
@@ -767,10 +769,24 @@ static struct {
     fn_gekko_network_stats_t            network_stats;
     fn_gekko_rollback_stats_t           rollback_stats;
     fn_gekko_network_poll_t             network_poll;
+    fn_gekko_set_log_callback_t         set_log_callback;
     BOOL                                loaded;
 } g_gk;
 
 static fn_get_async_key_state_t g_get_async_key_state = NULL;
+
+static void __cdecl gekko_log_bridge(int level, const char *message) {
+    char line[600];
+    int pos = 0;
+    const char *tag = (level == 0) ? "ERR" : (level == 1) ? "WARN" : "INFO";
+    if (!g_log || !message) return;
+    pos = pvp_append_str(line, pos, sizeof(line), "GekkoNet[");
+    pos = pvp_append_str(line, pos, sizeof(line), tag);
+    pos = pvp_append_str(line, pos, sizeof(line), "]: ");
+    pos = pvp_append_str(line, pos, sizeof(line), message);
+    pos = pvp_append_str(line, pos, sizeof(line), "\r\n");
+    g_log(line);
+}
 
 static BOOL load_gekkonet(void) {
     if (g_gk.loaded) return TRUE;
@@ -796,6 +812,7 @@ static BOOL load_gekkonet(void) {
     g_gk.network_stats           = (fn_gekko_network_stats_t)(UINT_PTR)GetProcAddress(g_gk.mod, "gekko_network_stats");
     g_gk.rollback_stats          = (fn_gekko_rollback_stats_t)(UINT_PTR)GetProcAddress(g_gk.mod, "gekko_rollback_stats");
     g_gk.network_poll            = (fn_gekko_network_poll_t)(UINT_PTR)GetProcAddress(g_gk.mod, "gekko_network_poll");
+    g_gk.set_log_callback        = (fn_gekko_set_log_callback_t)(UINT_PTR)GetProcAddress(g_gk.mod, "gekko_set_log_callback");
 
     if (!g_gk.create || !g_gk.destroy || !g_gk.start || !g_gk.net_adapter_set ||
         !g_gk.default_adapter || !g_gk.default_adapter_destroy || !g_gk.add_actor ||
@@ -803,6 +820,9 @@ static BOOL load_gekkonet(void) {
         !g_gk.session_events || !g_gk.network_stats || !g_gk.rollback_stats || !g_gk.network_poll) {
         if (g_log) g_log("PvP: GekkoNet.dll missing required exports.\r\n");
         return FALSE;
+    }
+    if (g_gk.set_log_callback) {
+        g_gk.set_log_callback(gekko_log_bridge);
     }
     g_gk.loaded = TRUE;
     if (g_log) g_log("PvP: loaded GekkoNet.dll successfully.\r\n");
